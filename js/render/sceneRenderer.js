@@ -115,23 +115,25 @@ export class SceneRenderer {
       ctx.fillText('LOWER LANE', centerX - spanR + 8, centerY + 6);
     }
 
-    // Twin resonance link connecting the two simultaneous lane target beacons
+    // Twin resonance link connecting the active lane target beacons (2 or 3 targets)
     if (puzzle.targets.length >= 2) {
-      const tA = puzzle.targets[0];
-      const tB = puzzle.targets[1];
-      const sA = strings.find((s) => s.id === tA.stringId);
-      const sB = strings.find((s) => s.id === tB.stringId);
-      if (sA && sB) {
-        const hA = getChordHalfSpan(sA.yRatio).xHalfRatio;
-        const hB = getChordHalfSpan(sB.yRatio).xHalfRatio;
-        const xA = centerX + (-hA + tA.targetP * 2 * hA) * radius;
-        const yA = centerY + sA.yRatio * radius;
-        const xB = centerX + (-hB + tB.targetP * 2 * hB) * radius;
-        const yB = centerY + sB.yRatio * radius;
-
+      const targetPoints = [];
+      for (const t of puzzle.targets) {
+        const str = strings.find((s) => s.id === t.stringId);
+        if (!str) continue;
+        const h = getChordHalfSpan(str.yRatio).xHalfRatio;
+        targetPoints.push({
+          x: centerX + (-h + t.targetP * 2 * h) * radius,
+          y: centerY + str.yRatio * radius,
+        });
+      }
+      if (targetPoints.length >= 2) {
         ctx.beginPath();
-        ctx.moveTo(xA, yA);
-        ctx.lineTo(xB, yB);
+        targetPoints.forEach((pt, idx) => {
+          if (idx === 0) ctx.moveTo(pt.x, pt.y);
+          else ctx.lineTo(pt.x, pt.y);
+        });
+        if (targetPoints.length >= 3) ctx.closePath();
         if (bothLocked) {
           ctx.strokeStyle = 'rgba(116, 244, 198, 0.78)';
           ctx.lineWidth = Math.max(2, radius * 0.008);
@@ -1114,7 +1116,7 @@ export class SceneRenderer {
     // 1. Faint dashed orbit preview (figure-8 or 3-lobe rose curve) so players can time holds fairly
     ctx.save();
     ctx.beginPath();
-    const samples = ms.pattern === 'rose3' ? 96 : 64;
+    const samples = ms.pattern === 'rose4' ? 128 : ms.pattern === 'rose3' ? 96 : 64;
     for (let i = 0; i <= samples; i += 1) {
       const a = (i / samples) * TWO_PI;
       const pt = physics.sampleMovingShardPath(a, ms);

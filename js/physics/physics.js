@@ -697,18 +697,27 @@ export class PhysicsWorld {
 
   /**
    * Sample normalized (xRatio, yRatio) along the moving shard's parametric path.
-   * Supports 'figure8' (Lissajous) and 'rose3' (3-lobe trefoil rose curve).
+   * Supports 'figure8' (Lissajous), 'rose3' (3-lobe trefoil), and 'rose4' (4-lobe quatrefoil).
    * @param {number} phase
    * @param {{ pattern: string, amplitudeXRatio: number, amplitudeYRatio: number }} ms
    * @returns {{ xRatio: number, yRatio: number }}
    */
   sampleMovingShardPath(phase, ms) {
+    if (ms.pattern === 'rose4') {
+      // Quatrefoil harmonic curve weaving gracefully across both split lanes
+      const radial = 0.34 + 0.66 * Math.cos(4 * phase);
+      return {
+        xRatio: Math.cos(phase) * radial * ms.amplitudeXRatio,
+        yRatio: Math.sin(phase) * radial * ms.amplitudeYRatio,
+      };
+    }
     if (ms.pattern === 'rose3') {
       // r(theta) = cos(3 * theta) modulated slightly so center isn't over-crowded
       const radial = 0.28 + 0.72 * Math.cos(3 * phase);
-      const xRatio = Math.cos(phase) * radial * ms.amplitudeXRatio;
-      const yRatio = Math.sin(phase) * radial * ms.amplitudeYRatio;
-      return { xRatio, yRatio };
+      return {
+        xRatio: Math.cos(phase) * radial * ms.amplitudeXRatio,
+        yRatio: Math.sin(phase) * radial * ms.amplitudeYRatio,
+      };
     }
     return {
       xRatio: Math.sin(phase) * ms.amplitudeXRatio,

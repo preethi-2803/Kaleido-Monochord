@@ -1,31 +1,16 @@
 # Kaleido Monochord
 
-Lightweight, zero-dependency HTML5 Canvas scene for **Kaleido Monochord**, featuring a Gothic stained glass rose window, interactive monochord strings, and movable symmetry shards with live kaleidoscopic reflections.
+Lightweight, zero-dependency HTML5 Canvas harmonic puzzle game set inside a Gothic stained glass rose window.
 
-## Project Structure
+## 5-Level Campaign
 
-```text
-Kaleido Monochord/
-├── index.html                 # Single-screen canvas host & overlay shell
-├── css/
-│   └── styles.css             # Responsive full-viewport cathedral & glass UI styles
-└── js/
-    ├── main.js                # Entry point, ResizeObserver / DPR sizing, teardown
-    ├── config.js              # Palette, geometry ratios, string tuning, shards, key bindings
-    ├── core/
-    │   └── game.js            # Scene controller, drag/pluck interaction, animation loop
-    ├── physics/
-    │   └── physics.js         # Coordinate math, damped string wave solver, shard clamping & symmetry
-    ├── render/
-    │   ├── roseWindow.js      # Cached procedural stained glass rose window background
-    │   └── sceneRenderer.js   # Symmetry guides, monochord strings, brass bridges, mirrored shards
-    ├── ui/
-    │   └── ui.js              # HUD buttons, collapsible diagnostics panel, live readouts
-    ├── input/
-    │   └── input.js           # Unified keyboard & mouse/pointer input manager
-    └── assets/
-        └── assets.js          # Procedural glass/stone textures & future asset loader scaffold
-```
+| Level | Name | Rose Layout | Highlights |
+| --- | --- | --- | --- |
+| 1 | **Calm Symmetry** | Calm 6-petal | Guided 3-step onboarding, gentle `0.22×` tide, `S3 · 1:1`, `+10°` axis, untimed |
+| 2 | **Twin Resonance** | Simple 8-petal | Split upper/lower lanes, 2 simultaneous Fifths, `12s` reversing tides, `-22°` axis, `45s` timer |
+| 3 | **Reversing Tides** | Ornate 12-petal | 3 ratio targets, strong `8.5s` alternating tides (`1.32×`), `figure8` moving shard, `+27°` axis, `60s` timer |
+| 4 | **Broken Axis** | Ornate 12-petal | 3 ratio targets, drifting `-37°` axis, `rose3` trefoil moving shard, `7.2s` tides, `50s` timer |
+| 5 | **Monochord Mastery** | Ornate 12-petal | Split lanes + 3 final ratios, `6.5s` peak tides (`1.5×`), drifting `+42°` axis, `rose4` quatrefoil shard, `45s` timer |
 
 ## Running Locally
 
@@ -41,14 +26,16 @@ Then open the reported `http://localhost:...` URL in your browser.
 
 | Input | Action |
 | --- | --- |
-| Drag a shard | Move the shard and its symmetrical mirror reflections (crossing a string plucks it) |
-| Click / pull / swipe a string | Pluck or bow monochord strings visually |
-| Mouse wheel | Rotate the selected symmetry shard |
-| `WASD` or Arrow keys | Move the selected symmetry shard smoothly |
+| Drag a shard | Move the shard and its kaleidoscopic reflections (crosses & divides monochord strings) |
+| Click / pull / swipe a string | Pluck or bow monochord strings with multi-harmonic wave physics |
+| Drag outer-rim knob or `Z` / `X` (`[` / `]`) | Rotate & align symmetry axes |
+| Mouse wheel / `Shift` + Wheel | Rotate selected shard / symmetry axes |
+| `WASD` or Arrow keys | Move selected shard smoothly |
 | `Tab` / `E` / `Q` | Cycle active shard selection |
-| `1`–`6` | Pluck monochord string by harmonic index |
-| `Space` | Pluck the string nearest to the selected shard |
-| `M` or **Sym** button | Cycle kaleidoscopic symmetry (`4×`, `6×`, `8×`, `12×`) |
-| `L` or **Light** button | Toggle ambient stained glass light shimmer |
-| `H` / `I` or **Info** button | Toggle live diagnostics & controls overlay |
-| `R` or **Reset** button | Reset strings, shards, and symmetry order |
+| `1`–`6` or `Space` | Pluck monochord string directly / nearest to selected shard |
+| `T` or **Flood/Ebb** button | Manually flip reversing tide current |
+| `M` or **Sym** button | Cycle mirror symmetry (`4×`, `6×`, `8×`, `12×`) |
+| `P` / `Esc` or **Pause** button | Pause / Resume game |
+| `R` or **Restart** button | Restart current puzzle |
+| `Enter` or **Next / Replay** | Advance to next level or replay after mastery |
+| `L` / `H` (`I`) | Toggle ambient stained glass shimmer / diagnostics drawer |

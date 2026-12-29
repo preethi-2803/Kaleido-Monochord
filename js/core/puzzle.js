@@ -114,17 +114,32 @@ export const PUZZLE_LEVELS = Object.freeze([
   }),
   Object.freeze({
     id: 'lvl-5',
-    name: 'Grand Symmetry',
-    description: 'Bring the +24° axis home and lock all three harmonic ratios.',
+    name: 'Monochord Mastery',
+    description: 'Master split lanes, reversing tides, +42° drifting axis, and a 4-lobe shard across 3 final ratios.',
     roseLayout: 'ornate',
-    tideScale: 1.0,
+    splitLanes: true,
+    tideScale: 1.5,
+    tidePeriodSeconds: 6.5,
+    timeLimitSeconds: 45,
+    lockTolerance: 0.012,
+    holdSeconds: 0.85,
+    axisDriftRate: 0.045,
+    movingShard: Object.freeze({
+      enabled: true,
+      pattern: 'rose4',
+      speed: 0.90,
+      radiusRatio: 0.056,
+      amplitudeXRatio: 0.64,
+      amplitudeYRatio: 0.64,
+      knockStrength: 0.52,
+    }),
     guided: false,
-    initialAxisOffsetDeg: 24,
+    initialAxisOffsetDeg: 42,
     targetAxisAngleDeg: 0,
     targets: Object.freeze([
-      Object.freeze({ id: 't5-1', stringId: 'str-1', stringKey: '1', targetP: 1 / 5, segRatio: '1:4', interval: 'Major 3rd', pitchRatio: '5:4' }),
-      Object.freeze({ id: 't5-2', stringId: 'str-3', stringKey: '3', targetP: 2 / 5, segRatio: '2:3', interval: 'Major 6th', pitchRatio: '5:3' }),
-      Object.freeze({ id: 't5-3', stringId: 'str-6', stringKey: '6', targetP: 2 / 3, segRatio: '2:1', interval: 'Fifth', pitchRatio: '3:2' }),
+      Object.freeze({ id: 't5-1', stringId: 'str-1', stringKey: '1', lane: 'upper', targetP: 1 / 5, segRatio: '1:4', interval: 'Major 3rd', pitchRatio: '5:4' }),
+      Object.freeze({ id: 't5-2', stringId: 'str-3', stringKey: '3', lane: 'upper', targetP: 2 / 5, segRatio: '2:3', interval: 'Major 6th', pitchRatio: '5:3' }),
+      Object.freeze({ id: 't5-3', stringId: 'str-6', stringKey: '6', lane: 'lower', targetP: 2 / 3, segRatio: '2:1', interval: 'Fifth', pitchRatio: '3:2' }),
     ]),
   }),
 ]);
@@ -361,6 +376,10 @@ export class PuzzleEngine {
         text = remaining === 2
           ? 'Split lanes · Lock upper S2 (2:1) & lower S5 (1:2) against the tide'
           : 'One lane locked — hold the opposite lane ratio steady!';
+      } else if (level.movingShard?.pattern === 'rose4') {
+        text = remaining > 0
+          ? `Monochord Mastery · ${remaining} ratio${remaining > 1 ? 's' : ''} left — balance tides, axis & shard!`
+          : 'All final ratios locked — align the +42° axis for mastery!';
       } else if (level.movingShard?.pattern === 'rose3') {
         text = remaining > 0
           ? `Broken Axis · Align -37° axis & lock ${remaining} ratio${remaining > 1 ? 's' : ''} (tight ${level.timeLimitSeconds}s limit)`
