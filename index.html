@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <meta name="description" content="Kaleido Monochord — Interactive stained glass rose window, monochord strings, and kaleidoscopic symmetry shards.">
+  <meta name="description" content="Kaleido Monochord — Interactive stained glass rose window harmonic ratio puzzle.">
   <meta name="theme-color" content="#090a10">
   <title>Kaleido Monochord</title>
   <link rel="stylesheet" href="./css/styles.css">
@@ -15,7 +15,7 @@
       id="game-canvas"
       class="game-canvas"
       tabindex="0"
-      aria-label="Kaleido Monochord interactive stained glass rose window scene"
+      aria-label="Kaleido Monochord interactive stained glass rose window puzzle"
     ></canvas>
 
     <!-- Non-blocking UI overlay managed by js/ui/ui.js -->
@@ -23,10 +23,26 @@
       <header class="hud-header">
         <div class="title-plate">
           <h1 class="game-title">Kaleido Monochord</h1>
-          <p class="game-subtitle">Rose Window &middot; Monochord &amp; Symmetry Shards</p>
+          <p class="game-subtitle">Rose Window &middot; Harmonic Ratio Puzzle</p>
+        </div>
+
+        <div class="puzzle-strip" aria-label="Puzzle progress">
+          <span id="puzzle-badge" class="puzzle-badge">1/5</span>
+          <span id="puzzle-name" class="puzzle-name">Octave Balance</span>
+          <span id="puzzle-pips" class="puzzle-pips" aria-label="Target locks"></span>
+          <span id="puzzle-score" class="puzzle-score">0 pts</span>
         </div>
 
         <div class="hud-actions" role="toolbar" aria-label="Scene controls">
+          <button
+            id="btn-next"
+            class="hud-btn hud-btn-primary"
+            type="button"
+            hidden
+            title="Advance to next puzzle (Enter)"
+          >
+            Next
+          </button>
           <button
             id="btn-symmetry"
             class="hud-btn"
@@ -69,8 +85,22 @@
         id="hud-info-panel"
         class="hud-info-panel"
         hidden
-        aria-label="Scene status and controls"
+        aria-label="Puzzle status and controls"
       >
+        <div class="info-section">
+          <h2 class="info-heading">Puzzle</h2>
+          <dl class="info-grid">
+            <dt>Level</dt>
+            <dd id="info-puzzle">1/5 &middot; Octave Balance</dd>
+            <dt>Score</dt>
+            <dd id="info-score">0 pts</dd>
+            <dt>Targets</dt>
+            <dd id="info-targets">0 / 1</dd>
+            <dt>Accuracy</dt>
+            <dd id="info-accuracy">0%</dd>
+          </dl>
+        </div>
+
         <div class="info-section">
           <h2 class="info-heading">Scene Status</h2>
           <dl class="info-grid">
@@ -116,13 +146,12 @@
         <div class="info-section">
           <h2 class="info-heading">Controls</h2>
           <p class="info-note">
-            <strong>Drag</strong> shards or pluck/swipe strings &middot;
-            <strong>Wheel</strong> rotates shard<br>
-            <kbd>WASD</kbd> / <kbd>Arrows</kbd> Move shard &middot;
+            Place shards on glowing target ratios to lock them.<br>
+            <kbd>WASD</kbd> / <kbd>Arrows</kbd> Move &middot;
             <kbd>Tab</kbd>/<kbd>Q</kbd>/<kbd>E</kbd> Select<br>
-            <kbd>1</kbd>&ndash;<kbd>6</kbd> or <kbd>Space</kbd> Pluck &middot;
+            <kbd>1</kbd>&ndash;<kbd>6</kbd> / <kbd>Space</kbd> Pluck &middot;
             <kbd>M</kbd> Symmetry &middot;
-            <kbd>R</kbd> Reset
+            <kbd>Enter</kbd> Next
           </p>
         </div>
       </aside>
@@ -130,9 +159,9 @@
       <footer class="hud-footer">
         <span id="status-pill" class="status-pill">
           <span class="status-dot" aria-hidden="true"></span>
-          <span id="status-text">Amber Prism &middot; 6&times; symmetry</span>
+          <span id="status-text">Amber Prism &middot; Octave Balance</span>
         </span>
-        <span class="hint-pill">Drag shards &middot; Pluck strings &middot; <kbd>1</kbd>&ndash;<kbd>6</kbd> / <kbd>WASD</kbd> / <kbd>M</kbd></span>
+        <span class="hint-pill">Align shards with target ratios &middot; Hold to lock</span>
       </footer>
     </div>
 

@@ -11,6 +11,7 @@ import { InputManager } from '../input/input.js';
 import { UIManager } from '../ui/ui.js';
 import { RoseWindowRenderer } from '../render/roseWindow.js';
 import { SceneRenderer } from '../render/sceneRenderer.js';
+import { PuzzleEngine } from './puzzle.js';
 
 /**
  * Valid high-level application modes.
@@ -62,6 +63,7 @@ export class KaleidoGame {
     // Core subsystems
     this.assets = new AssetManager();
     this.physics = new PhysicsWorld();
+    this.puzzle = new PuzzleEngine();
     this.roseRenderer = new RoseWindowRenderer(this.assets);
     this.sceneRenderer = new SceneRenderer();
     this.input = new InputManager(this.canvas, {
@@ -77,6 +79,7 @@ export class KaleidoGame {
       onToggleInfo: () => this.toggleInfo(),
       onCycleSymmetry: () => this.cycleSymmetry(),
       onReset: () => this.resetScene(),
+      onNextPuzzle: () => this.advancePuzzle(),
     });
 
     this.handleMotionChange = (event) => {
@@ -143,6 +146,11 @@ export class KaleidoGame {
         break;
       case 'pluckActive':
         this.physics.pluckNearestToSelectedShard();
+        break;
+      case 'nextPuzzle':
+        if (this.puzzle.levelSolved) {
+          this.advancePuzzle();
+        }
         break;
       case 'resetView':
         this.resetScene();
@@ -337,17 +345,45 @@ export class KaleidoGame {
     this.draggedStringId = null;
     this.input.resetPointer();
     this.physics.reset();
+    if (this.puzzle.allComplete) {
+      this.puzzle.restartAll();
+    } else {
+      this.puzzle.resetCurrentLevel();
+    }
     this.roseRenderer.bake(this.physics.bounds, this.dpr);
+    this.syncUiLabels();
+  }
+
+  advancePuzzle() {
+    this.draggedShardIndex = -1;
+    this.draggedStringId = null;
+    if (this.puzzle.allComplete) {
+      this.puzzle.restartAll();
+      this.physics.reset();
+    } else {
+      this.puzzle.nextLevel();
+      this.physics.resetEntities();
+    }
     this.syncUiLabels();
   }
 
   syncUiLabels() {
     const selected = this.physics.getSelectedShard();
+    const level = this.puzzle.getCurrentLevel();
     this.ui.setLightEnabled(this.lightEnabled);
     this.ui.setInfoOpen(this.infoOpen);
     this.ui.setSymmetryOrder(this.physics.symmetryOrder);
+    this.ui.setPuzzleHeader({
+      index: this.puzzle.levelIndex + 1,
+      total: this.puzzle.getLevelCount(),
+      name: level.name,
+      score: this.puzzle.score,
+      targets: this.puzzle.targets,
+      solved: this.puzzle.levelSolved,
+      allComplete: this.puzzle.allComplete,
+    });
     const shardName = selected ? selected.name : 'None';
-    const nextStatus = `${shardName} · ${this.physics.symmetryOrder}× symmetry`;
+    const nextStatus = `${shardName} · ${level.name}`;
     this.lastStatusText = nextStatus;
     this.ui.setStatus(nextStatus);
   }
@@ -398,6 +434,57 @@ export class KaleidoGame {
 
     this.physics.step(clampedDt);
 
+    // Advance exact ratio puzzle evaluation & fire reward feedback
+    const puzzleEvents = this.puzzle.update(this.physics.strings, clampedDt);
+    for (const { target, isPerfect } of puzzleEvents.lockedTargets) {
+      const str = this.physics.strings.find((s) => s.id === target.stringId);
+      if (str) {
+        const { xHalfRatio } = getChordHalfSpan(str.yRatio);
+        const normX = target.targetP * 2 - 1;
+        this.physics.pluckString(str.id, isPerfect ? 1.1 : 0.95, normX, { bothSegments: true });
+        this.physics.ripples.push({
+          kind: 'ratio',
+          xRatio: -xHalfRatio + target.targetP * (2 * xHalfRatio),
+          yRatio: str.yRatio,
+          angleRadians: 0,
+          colorKey: 'emerald',
+          age: 0,
+          duration: 0.9,
+          strength: isPerfect ? 1.25 : 1.0,
+          mirrored: true,
+        });
+      }
+    }
+
+    if (puzzleEvents.levelJustSolved) {
+      // Celebratory harmonic cascade across all 6 monochord strings
+      this.physics.strings.forEach((s, idx) => {
+        this.physics.pluckString(s.id, 0.85 + (idx % 2) * 0.12, 0, { bothSegments: s.divisionPoint !== null });
+      });
+      this.physics.ripples.push({
+        kind: 'ratio',
+        xRatio: 0,
+        yRatio: 0,
+        angleRadians: 0,
+        colorKey: 'emerald',
+        age: 0,
+        duration: 1.35,
+        strength: 1.4,
+        mirrored: false,
+      });
+    }
+
+    const level = this.puzzle.getCurrentLevel();
+    this.ui.setPuzzleHeader({
+      index: this.puzzle.levelIndex + 1,
+      total: this.puzzle.getLevelCount(),
+      name: level.name,
+      score: this.puzzle.score,
+      targets: this.puzzle.targets,
+      solved: this.puzzle.levelSolved,
+      allComplete: this.puzzle.allComplete,
+    });
+
     const selected = this.physics.getSelectedShard();
     const dividedStr = selected?.dividingStringId
       ? this.physics.strings.find((s) => s.id === selected.dividingStringId)
@@ -407,7 +494,15 @@ export class KaleidoGame {
       this.physics.elapsed - this.physics.lastCollisionTimestamp < INTERACTION_CONFIG.feedbackHoldSeconds;
 
     let statusText;
-    if (dividedStr && activeRatio?.isExact) {
+    if (this.puzzle.lastRewardTimer > 0 && this.puzzle.lastRewardMessage) {
+      statusText = this.puzzle.levelSolved
+        ? `${this.puzzle.lastRewardMessage} · Press Enter`
+        : this.puzzle.lastRewardMessage;
+    } else if (this.puzzle.levelSolved) {
+      statusText = this.puzzle.allComplete
+        ? 'All puzzles solved · Click Replay'
+        : 'Solved! Click Next or press Enter';
+    } else if (dividedStr && activeRatio?.isExact) {
       statusText = `Exact ${activeRatio.segRatio} · ${activeRatio.interval} (${activeRatio.pitchRatio})`;
     } else if (recentHit) {
       statusText = `Hit · ${this.physics.lastCollisionLabel}`;
@@ -416,7 +511,7 @@ export class KaleidoGame {
     } else if (selected?.isMoving) {
       statusText = `Moving ${selected.name} · ${this.physics.symmetryOrder}×`;
     } else {
-      statusText = `${selected ? selected.name : 'None'} · ${this.physics.symmetryOrder}× symmetry`;
+      statusText = `${selected ? selected.name : 'None'} · ${level.name}`;
     }
 
     if (statusText !== this.lastStatusText) {
@@ -430,6 +525,10 @@ export class KaleidoGame {
       height: this.height,
       dpr: this.dpr,
       fps: this.fpsSmoothed,
+      puzzleLabel: `${this.puzzle.levelIndex + 1}/${this.puzzle.getLevelCount()} · ${level.name}`,
+      score: this.puzzle.score,
+      targetsLocked: `${this.puzzle.getLockedCount()} / ${this.puzzle.targets.length}`,
+      accuracy: `${Math.round(this.puzzle.getAverageAccuracy() * 100)}%`,
       symmetryOrder: this.physics.symmetryOrder,
       selectedShard: selected ? selected.name : 'None',
       shardSpeed: selected ? selected.speed : 0,
@@ -459,6 +558,7 @@ export class KaleidoGame {
     });
     this.sceneRenderer.render(this.ctx, this.physics, {
       reducedMotion: this.reducedMotion,
+      puzzle: this.puzzle,
     });
   }
 

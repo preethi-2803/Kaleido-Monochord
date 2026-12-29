@@ -10,6 +10,7 @@ export class UIManager {
    *   onToggleInfo?: () => void,
    *   onCycleSymmetry?: () => void,
    *   onReset?: () => void,
+   *   onNextPuzzle?: () => void,
    * }} [callbacks]
    */
   constructor(callbacks = {}) {
@@ -17,14 +18,24 @@ export class UIManager {
     this.onToggleInfo = callbacks.onToggleInfo ?? (() => {});
     this.onCycleSymmetry = callbacks.onCycleSymmetry ?? (() => {});
     this.onReset = callbacks.onReset ?? (() => {});
+    this.onNextPuzzle = callbacks.onNextPuzzle ?? (() => {});
 
     this.elements = {
+      btnNext: document.getElementById('btn-next'),
       btnSymmetry: document.getElementById('btn-symmetry'),
       btnReset: document.getElementById('btn-reset'),
       btnShimmer: document.getElementById('btn-shimmer'),
       btnInfo: document.getElementById('btn-info'),
+      puzzleBadge: document.getElementById('puzzle-badge'),
+      puzzleName: document.getElementById('puzzle-name'),
+      puzzlePips: document.getElementById('puzzle-pips'),
+      puzzleScore: document.getElementById('puzzle-score'),
       infoPanel: document.getElementById('hud-info-panel'),
       infoMode: document.getElementById('info-mode'),
+      infoPuzzle: document.getElementById('info-puzzle'),
+      infoScore: document.getElementById('info-score'),
+      infoTargets: document.getElementById('info-targets'),
+      infoAccuracy: document.getElementById('info-accuracy'),
       infoSymmetry: document.getElementById('info-symmetry'),
       infoShard: document.getElementById('info-shard'),
       infoSpeed: document.getElementById('info-speed'),
@@ -46,16 +57,62 @@ export class UIManager {
     this.infoOpen = false;
     /** @type {number} */
     this.lastHudRefresh = 0;
+    /** @type {string} */
+    this.lastPuzzleSig = '';
 
+    this.handleNextClick = () => this.onNextPuzzle();
     this.handleSymmetryClick = () => this.onCycleSymmetry();
     this.handleResetClick = () => this.onReset();
     this.handleLightClick = () => this.onToggleLight();
     this.handleInfoClick = () => this.onToggleInfo();
 
+    this.elements.btnNext?.addEventListener('click', this.handleNextClick);
     this.elements.btnSymmetry?.addEventListener('click', this.handleSymmetryClick);
     this.elements.btnReset?.addEventListener('click', this.handleResetClick);
     this.elements.btnShimmer?.addEventListener('click', this.handleLightClick);
     this.elements.btnInfo?.addEventListener('click', this.handleInfoClick);
+  }
+
+  /**
+   * Update compact puzzle strip (cached so DOM updates only when values change).
+   * @param {{
+   *   index: number,
+   *   total: number,
+   *   name: string,
+   *   score: number,
+   *   targets: Array<{ locked: boolean, segRatio: string, stringKey: string }>,
+   *   solved: boolean,
+   *   allComplete: boolean,
+   * }} info
+   */
+  setPuzzleHeader(info) {
+    const pipSig = info.targets.map((t) => (t.locked ? '1' : '0')).join('');
+    const sig = `${info.index}:${info.score}:${pipSig}:${info.solved}:${info.allComplete}`;
+    if (sig === this.lastPuzzleSig) return;
+    this.lastPuzzleSig = sig;
+
+    if (this.elements.puzzleBadge) {
+      this.elements.puzzleBadge.textContent = `${info.index}/${info.total}`;
+    }
+    if (this.elements.puzzleName) {
+      this.elements.puzzleName.textContent = info.allComplete ? 'Grand Harmony' : info.name;
+    }
+    if (this.elements.puzzleScore) {
+      this.elements.puzzleScore.textContent = `${info.score} pts`;
+    }
+    if (this.elements.puzzlePips) {
+      this.elements.puzzlePips.innerHTML = '';
+      for (const target of info.targets) {
+        const pip = document.createElement('span');
+        pip.className = target.locked ? 'target-pip locked' : 'target-pip';
+        pip.title = `String ${target.stringKey}: ${target.segRatio}${target.locked ? ' (Locked)' : ''}`;
+        this.elements.puzzlePips.appendChild(pip);
+      }
+    }
+    if (this.elements.btnNext) {
+      this.elements.btnNext.hidden = !info.solved;
+      this.elements.btnNext.textContent = info.allComplete ? 'Replay' : 'Next';
+    }
   }
 
   /**
@@ -111,6 +168,10 @@ export class UIManager {
    *   height: number,
    *   dpr: number,
    *   fps: number,
+   *   puzzleLabel: string,
+   *   score: number,
+   *   targetsLocked: string,
+   *   accuracy: string,
    *   symmetryOrder: number,
    *   selectedShard: string,
    *   shardSpeed: number,
@@ -129,6 +190,10 @@ export class UIManager {
 
     const { elements } = this;
     if (elements.infoMode) elements.infoMode.textContent = state.mode;
+    if (elements.infoPuzzle) elements.infoPuzzle.textContent = state.puzzleLabel;
+    if (elements.infoScore) elements.infoScore.textContent = `${state.score} pts`;
+    if (elements.infoTargets) elements.infoTargets.textContent = state.targetsLocked;
+    if (elements.infoAccuracy) elements.infoAccuracy.textContent = state.accuracy;
     if (elements.infoSymmetry) elements.infoSymmetry.textContent = `${state.symmetryOrder}-fold`;
     if (elements.infoShard) elements.infoShard.textContent = state.selectedShard;
     if (elements.infoSpeed) elements.infoSpeed.textContent = `${state.shardSpeed.toFixed(2)} R/s`;
@@ -164,6 +229,7 @@ export class UIManager {
   }
 
   destroy() {
+    this.elements.btnNext?.removeEventListener('click', this.handleNextClick);
     this.elements.btnSymmetry?.removeEventListener('click', this.handleSymmetryClick);
     this.elements.btnReset?.removeEventListener('click', this.handleResetClick);
     this.elements.btnShimmer?.removeEventListener('click', this.handleLightClick);

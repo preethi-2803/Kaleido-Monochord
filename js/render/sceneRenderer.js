@@ -23,7 +23,7 @@ export class SceneRenderer {
    * Render the full interactive foreground over the stained glass rose window.
    * @param {CanvasRenderingContext2D} ctx
    * @param {import('../physics/physics.js').PhysicsWorld} physics
-   * @param {{ reducedMotion: boolean }} options
+   * @param {{ reducedMotion: boolean, puzzle?: import('../core/puzzle.js').PuzzleEngine | null }} options
    */
   render(ctx, physics, options) {
     const { bounds } = physics;
@@ -32,12 +32,181 @@ export class SceneRenderer {
     ctx.save();
     this.drawReadabilityScrim(ctx, bounds);
     this.drawSymmetryGuides(ctx, bounds, physics.symmetryOrder, physics.boundaryGlow);
+    if (options.puzzle?.celebrationTimer > 0) {
+      this.drawCelebrationBloom(ctx, bounds, options.puzzle.celebrationTimer);
+    }
     this.drawMonochordStrings(ctx, physics, options.reducedMotion);
+    if (options.puzzle) {
+      this.drawPuzzleTargets(ctx, physics, options.puzzle);
+    }
     this.drawCollisionRipples(ctx, physics);
     this.drawShardTrails(ctx, physics);
     this.drawDragTether(ctx, physics);
     this.drawSymmetryShards(ctx, physics);
     this.drawRatioBadges(ctx, physics);
+    ctx.restore();
+  }
+
+  /**
+   * Soft radiant emerald-gold cathedral bloom when a puzzle is solved.
+   * @param {CanvasRenderingContext2D} ctx
+   * @param {import('../physics/physics.js').RoseBounds} bounds
+   * @param {number} timer
+   */
+  drawCelebrationBloom(ctx, bounds, timer) {
+    const strength = clamp(timer / 2.2, 0, 1);
+    const { centerX, centerY, radius } = bounds;
+    const bloomR = radius * (0.45 + (1 - strength) * 0.65);
+
+    ctx.save();
+    ctx.globalCompositeOperation = 'screen';
+    const grad = ctx.createRadialGradient(centerX, centerY, 0, centerX, centerY, bloomR);
+    grad.addColorStop(0, `rgba(255, 236, 168, ${(strength * 0.34).toFixed(3)})`);
+    grad.addColorStop(0.55, `rgba(74, 214, 168, ${(strength * 0.22).toFixed(3)})`);
+    grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(centerX, centerY, bloomR, 0, TWO_PI);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  /**
+   * Draw target ratio beacons, radial hold-to-lock progress rings, directional
+   * alignment arrows, and locked emerald reward badges on puzzle target strings.
+   * @param {CanvasRenderingContext2D} ctx
+   * @param {import('../physics/physics.js').PhysicsWorld} physics
+   * @param {import('../core/puzzle.js').PuzzleEngine} puzzle
+   */
+  drawPuzzleTargets(ctx, physics, puzzle) {
+    const { bounds, strings } = physics;
+    const { centerX, centerY, radius } = bounds;
+    if (radius < 70) return;
+
+    const fontSize = Math.max(9, Math.round(radius * 0.032));
+
+    ctx.save();
+    for (const target of puzzle.targets) {
+      const str = strings.find((s) => s.id === target.stringId);
+      if (!str) continue;
+
+      const { xHalfRatio } = getChordHalfSpan(str.yRatio);
+      const xStart = centerX - xHalfRatio * radius;
+      const spanPx = 2 * xHalfRatio * radius;
+      const tx = xStart + spanPx * target.targetP;
+      const ty = centerY + str.yRatio * radius;
+      const evalRes = target.evaluation;
+
+      const beaconR = Math.max(10, radius * 0.042);
+
+      // Horizontal guidance line from active shard bridge to target when off-target
+      if (evalRes.hasDivider && str.divisionPoint !== null && !target.locked) {
+        const bx = xStart + spanPx * str.divisionPoint;
+        if (Math.abs(tx - bx) > 6) {
+          ctx.save();
+          ctx.setLineDash([3, 4]);
+          ctx.strokeStyle = evalRes.isAligned
+            ? 'rgba(110, 231, 190, 0.85)'
+            : `rgba(255, 224, 134, ${(0.28 + evalRes.proximity * 0.45).toFixed(3)})`;
+          ctx.lineWidth = Math.max(1.2, radius * 0.0042);
+          ctx.beginPath();
+          ctx.moveTo(bx, ty);
+          ctx.lineTo(tx, ty);
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+
+      // Soft ambient target halo
+      const haloR = beaconR * (target.locked ? 2.1 + target.flash * 0.8 : 1.55 + evalRes.proximity * 0.45);
+      const halo = ctx.createRadialGradient(tx, ty, beaconR * 0.2, tx, ty, haloR);
+      if (target.locked) {
+        halo.addColorStop(0, `rgba(92, 232, 184, ${(0.42 + target.flash * 0.4).toFixed(3)})`);
+        halo.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      } else {
+        const alpha = 0.22 + evalRes.proximity * 0.34;
+        halo.addColorStop(0, `rgba(255, 214, 118, ${alpha.toFixed(3)})`);
+        halo.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      }
+      ctx.fillStyle = halo;
+      ctx.beginPath();
+      ctx.arc(tx, ty, haloR, 0, TWO_PI);
+      ctx.fill();
+
+      // Base dashed target ring
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(tx, ty, beaconR, 0, TWO_PI);
+      ctx.strokeStyle = target.locked
+        ? 'rgba(110, 238, 194, 0.92)'
+        : evalRes.isAligned
+          ? 'rgba(255, 238, 168, 0.95)'
+          : 'rgba(255, 218, 134, 0.56)';
+      ctx.lineWidth = Math.max(1.5, radius * 0.005);
+      if (!target.locked) ctx.setLineDash([4, 4]);
+      ctx.stroke();
+      ctx.restore();
+
+      // Radial hold-to-lock progress arc (fills clockwise from top)
+      if (target.lockProgress > 0.01) {
+        const startAngle = -Math.PI / 2;
+        const endAngle = startAngle + TWO_PI * clamp(target.lockProgress, 0, 1);
+        ctx.beginPath();
+        ctx.arc(tx, ty, beaconR + Math.max(3, radius * 0.01), startAngle, endAngle);
+        ctx.strokeStyle = target.locked ? '#6ef2c4' : '#ffe899';
+        ctx.lineWidth = Math.max(2.6, radius * 0.0095);
+        ctx.lineCap = 'round';
+        ctx.stroke();
+      }
+
+      // Inner hollow target diamond reticle
+      ctx.save();
+      ctx.translate(tx, ty);
+      ctx.rotate(Math.PI / 4);
+      const dSize = beaconR * 0.56;
+      ctx.strokeStyle = target.locked ? '#eafff6' : 'rgba(255, 238, 188, 0.85)';
+      ctx.lineWidth = Math.max(1.2, radius * 0.0042);
+      ctx.strokeRect(-dSize, -dSize, dSize * 2, dSize * 2);
+      ctx.restore();
+
+      // Discreet compact target label pill below the beacon
+      const arrow = evalRes.hasDivider && !target.locked && evalRes.direction !== 0
+        ? (evalRes.direction > 0 ? ' →' : ' ←')
+        : '';
+      const text = target.locked
+        ? `✓ ${target.segRatio}`
+        : `${target.segRatio}${arrow}`;
+
+      const pillH = Math.round(fontSize * 1.55);
+      const pillW = Math.max(pillH * 1.8, text.length * fontSize * 0.68 + 12);
+      const halfW = pillW * 0.5;
+      const py = Math.min(bounds.height - pillH - 12, ty + beaconR + Math.max(12, radius * 0.048));
+      const px = clamp(tx, halfW + 10, bounds.width - halfW - 10);
+      const r = pillH * 0.5;
+
+      ctx.beginPath();
+      ctx.moveTo(px - halfW + r, py - r);
+      ctx.lineTo(px + halfW - r, py - r);
+      ctx.arc(px + halfW - r, py, r, -Math.PI / 2, Math.PI / 2);
+      ctx.lineTo(px - halfW + r, py + r);
+      ctx.arc(px - halfW + r, py, r, Math.PI / 2, Math.PI * 1.5);
+      ctx.closePath();
+
+      ctx.fillStyle = target.locked ? 'rgba(12, 42, 34, 0.90)' : 'rgba(22, 18, 12, 0.82)';
+      ctx.fill();
+      ctx.lineWidth = target.locked ? 1.4 : 1;
+      ctx.strokeStyle = target.locked
+        ? 'rgba(104, 238, 192, 0.85)'
+        : 'rgba(235, 202, 128, 0.55)';
+      ctx.stroke();
+
+      ctx.font = `600 ${fontSize}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = target.locked ? '#b9ffe4' : '#ffe9b2';
+      ctx.fillText(text, px, py + 0.5);
+    }
+
     ctx.restore();
   }
 

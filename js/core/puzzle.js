@@ -1,0 +1,343 @@
+/**
+ * Exact string ratio puzzle engine for Kaleido Monochord.
+ * Pure logic module (no DOM dependencies) evaluating shard division points
+ * against exact harmonic ratios, tracking hold-to-lock progress, awarding
+ * precision-scaled rewards, and managing level progression.
+ */
+
+import { clamp } from '../physics/physics.js';
+
+export const PUZZLE_CONFIG = Object.freeze({
+  lockTolerance: 0.020, // Normalized fraction of string length (±2%)
+  perfectTolerance: 0.006, // Precision threshold for perfect bonus
+  nearThreshold: 0.16, // Distance at which proximity glow & hint activate
+  holdSeconds: 0.50, // Steady hold time required to lock a target
+  holdDecayRate: 1.8, // Decay speed when sliding off target
+  baseTargetReward: 100,
+  perfectBonus: 50,
+  levelClearBonus: 250,
+});
+
+/**
+ * Progressive stained-glass harmonic puzzles.
+ * Every target uses an exact rational monochord division p = L_left / L_total.
+ */
+export const PUZZLE_LEVELS = Object.freeze([
+  Object.freeze({
+    id: 'lvl-1',
+    name: 'Octave Balance',
+    description: 'Divide string 3 at its exact midpoint (1:1).',
+    targets: Object.freeze([
+      Object.freeze({ id: 't1-1', stringId: 'str-3', stringKey: '3', targetP: 1 / 2, segRatio: '1:1', interval: 'Octave', pitchRatio: '2:1' }),
+    ]),
+  }),
+  Object.freeze({
+    id: 'lvl-2',
+    name: 'Pythagorean Fifth',
+    description: 'Balance opposite fifths on strings 2 and 5.',
+    targets: Object.freeze([
+      Object.freeze({ id: 't2-1', stringId: 'str-2', stringKey: '2', targetP: 2 / 3, segRatio: '2:1', interval: 'Fifth', pitchRatio: '3:2' }),
+      Object.freeze({ id: 't2-2', stringId: 'str-5', stringKey: '5', targetP: 1 / 3, segRatio: '1:2', interval: 'Fifth', pitchRatio: '3:2' }),
+    ]),
+  }),
+  Object.freeze({
+    id: 'lvl-3',
+    name: 'Cathedral Triad',
+    description: 'Form a Fourth, Major 3rd, and Octave simultaneously.',
+    targets: Object.freeze([
+      Object.freeze({ id: 't3-1', stringId: 'str-1', stringKey: '1', targetP: 3 / 4, segRatio: '3:1', interval: 'Fourth', pitchRatio: '4:3' }),
+      Object.freeze({ id: 't3-2', stringId: 'str-3', stringKey: '3', targetP: 4 / 5, segRatio: '4:1', interval: 'Major 3rd', pitchRatio: '5:4' }),
+      Object.freeze({ id: 't3-3', stringId: 'str-6', stringKey: '6', targetP: 1 / 2, segRatio: '1:1', interval: 'Octave', pitchRatio: '2:1' }),
+    ]),
+  }),
+  Object.freeze({
+    id: 'lvl-4',
+    name: 'Rose Harmonics',
+    description: 'Align three shards to Major 6th, Fourth, and Minor 3rd.',
+    targets: Object.freeze([
+      Object.freeze({ id: 't4-1', stringId: 'str-2', stringKey: '2', targetP: 3 / 5, segRatio: '3:2', interval: 'Major 6th', pitchRatio: '5:3' }),
+      Object.freeze({ id: 't4-2', stringId: 'str-4', stringKey: '4', targetP: 1 / 4, segRatio: '1:3', interval: 'Fourth', pitchRatio: '4:3' }),
+      Object.freeze({ id: 't4-3', stringId: 'str-5', stringKey: '5', targetP: 5 / 6, segRatio: '5:1', interval: 'Minor 3rd', pitchRatio: '6:5' }),
+    ]),
+  }),
+  Object.freeze({
+    id: 'lvl-5',
+    name: 'Grand Symmetry',
+    description: 'Lock all three shards in final harmonic balance.',
+    targets: Object.freeze([
+      Object.freeze({ id: 't5-1', stringId: 'str-1', stringKey: '1', targetP: 1 / 5, segRatio: '1:4', interval: 'Major 3rd', pitchRatio: '5:4' }),
+      Object.freeze({ id: 't5-2', stringId: 'str-3', stringKey: '3', targetP: 2 / 5, segRatio: '2:3', interval: 'Major 6th', pitchRatio: '5:3' }),
+      Object.freeze({ id: 't5-3', stringId: 'str-6', stringKey: '6', targetP: 2 / 3, segRatio: '2:1', interval: 'Fifth', pitchRatio: '3:2' }),
+    ]),
+  }),
+]);
+
+/**
+ * Evaluate exact mathematical alignment of a division point p against a target ratio.
+ * @param {number | null} divisionPoint
+ * @param {number} targetP
+ * @param {number} [tolerance]
+ * @returns {{
+ *   hasDivider: boolean,
+ *   error: number,
+ *   absError: number,
+ *   centsOffset: number,
+ *   accuracy: number,
+ *   proximity: number,
+ *   isAligned: boolean,
+ *   isPerfect: boolean,
+ *   direction: -1 | 0 | 1,
+ * }}
+ */
+export function evaluateTargetRatio(
+  divisionPoint,
+  targetP,
+  tolerance = PUZZLE_CONFIG.lockTolerance
+) {
+  if (divisionPoint === null || !Number.isFinite(divisionPoint)) {
+    return {
+      hasDivider: false,
+      error: 0,
+      absError: Infinity,
+      centsOffset: 0,
+      accuracy: 0,
+      proximity: 0,
+      isAligned: false,
+      isPerfect: false,
+      direction: 0,
+    };
+  }
+
+  const safeP = clamp(divisionPoint, 0.01, 0.99);
+  const error = safeP - targetP;
+  const absError = Math.abs(error);
+
+  const largerActual = Math.max(safeP, 1 - safeP);
+  const largerTarget = Math.max(targetP, 1 - targetP);
+  const centsOffset = 1200 * Math.log2(largerTarget / largerActual);
+
+  const isAligned = absError <= tolerance;
+  const isPerfect = absError <= PUZZLE_CONFIG.perfectTolerance;
+  const accuracy = isAligned ? clamp(1 - absError / tolerance, 0, 1) : 0;
+  const proximity = clamp(1 - absError / PUZZLE_CONFIG.nearThreshold, 0, 1);
+  const direction = isAligned ? 0 : (error < 0 ? 1 : -1); // +1 means move right toward target
+
+  return {
+    hasDivider: true,
+    error,
+    absError,
+    centsOffset,
+    accuracy,
+    proximity,
+    isAligned,
+    isPerfect,
+    direction,
+  };
+}
+
+/**
+ * Compute reward points for locking a target based on exactness accuracy.
+ * @param {number} accuracy
+ * @param {boolean} isPerfect
+ * @returns {number}
+ */
+export function calculateTargetReward(accuracy, isPerfect) {
+  const precisionPoints = Math.round(accuracy * 50);
+  return PUZZLE_CONFIG.baseTargetReward + precisionPoints + (isPerfect ? PUZZLE_CONFIG.perfectBonus : 0);
+}
+
+/**
+ * Stateful puzzle progression controller.
+ */
+export class PuzzleEngine {
+  constructor() {
+    this.levelIndex = 0;
+    this.score = 0;
+    this.completedCount = 0;
+    this.allComplete = false;
+    this.levelSolved = false;
+    this.celebrationTimer = 0;
+    this.lastRewardMessage = '';
+    this.lastRewardTimer = 0;
+
+    /** @type {Array<{
+     *   id: string, stringId: string, stringKey: string, targetP: number,
+     *   segRatio: string, interval: string, pitchRatio: string,
+     *   lockProgress: number, locked: boolean, awarded: boolean,
+     *   flash: number, rewardPoints: number,
+     *   evaluation: ReturnType<typeof evaluateTargetRatio>,
+     * }>} */
+    this.targets = [];
+
+    this.loadLevel(0);
+  }
+
+  getCurrentLevel() {
+    return PUZZLE_LEVELS[this.levelIndex];
+  }
+
+  getLevelCount() {
+    return PUZZLE_LEVELS.length;
+  }
+
+  loadLevel(index) {
+    this.levelIndex = clamp(index, 0, PUZZLE_LEVELS.length - 1);
+    const level = PUZZLE_LEVELS[this.levelIndex];
+    this.levelSolved = false;
+    this.celebrationTimer = 0;
+    this.targets = level.targets.map((def) => ({
+      ...def,
+      lockProgress: 0,
+      locked: false,
+      awarded: false,
+      flash: 0,
+      rewardPoints: 0,
+      evaluation: evaluateTargetRatio(null, def.targetP),
+    }));
+  }
+
+  /**
+   * Advance puzzle state against the current PhysicsWorld monochord strings.
+   * Returns newly locked targets and level completion flags so the controller
+   * can fire harmonic plucks and celebration ripples.
+   * @param {import('./physics.js').MonochordStringState[]} strings
+   * @param {number} dtSeconds
+   * @returns {{
+   *   lockedTargets: Array<{ target: object, points: number, isPerfect: boolean }>,
+   *   levelJustSolved: boolean,
+   *   levelBonus: number,
+   * }}
+   */
+  update(strings, dtSeconds) {
+    const dt = Math.max(0, dtSeconds);
+    const lockedTargets = [];
+    let levelJustSolved = false;
+    let levelBonus = 0;
+
+    if (this.celebrationTimer > 0) {
+      this.celebrationTimer = Math.max(0, this.celebrationTimer - dt);
+    }
+    if (this.lastRewardTimer > 0) {
+      this.lastRewardTimer = Math.max(0, this.lastRewardTimer - dt);
+    }
+
+    for (const target of this.targets) {
+      target.flash = target.flash > 0.005 ? target.flash * Math.exp(-2.6 * dt) : 0;
+
+      const str = strings.find((s) => s.id === target.stringId);
+      const evalResult = evaluateTargetRatio(str ? str.divisionPoint : null, target.targetP);
+      target.evaluation = evalResult;
+
+      if (this.levelSolved) continue;
+
+      if (evalResult.isAligned) {
+        if (!target.locked) {
+          target.lockProgress = clamp(
+            target.lockProgress + dt / PUZZLE_CONFIG.holdSeconds,
+            0,
+            1
+          );
+          if (target.lockProgress >= 1) {
+            target.locked = true;
+            target.flash = 1.0;
+
+            if (!target.awarded) {
+              target.awarded = true;
+              const pts = calculateTargetReward(evalResult.accuracy, evalResult.isPerfect);
+              target.rewardPoints = pts;
+              this.score += pts;
+              this.lastRewardMessage = evalResult.isPerfect
+                ? `Perfect ${target.segRatio}! +${pts}`
+                : `Locked ${target.segRatio}! +${pts}`;
+              this.lastRewardTimer = 2.0;
+              lockedTargets.push({ target, points: pts, isPerfect: evalResult.isPerfect });
+            }
+          }
+        }
+      } else {
+        target.locked = false;
+        target.lockProgress = Math.max(
+          0,
+          target.lockProgress - dt * PUZZLE_CONFIG.holdDecayRate
+        );
+      }
+    }
+
+    if (!this.levelSolved && this.targets.length > 0 && this.targets.every((t) => t.locked)) {
+      this.levelSolved = true;
+      this.completedCount += 1;
+      levelJustSolved = true;
+      levelBonus = PUZZLE_CONFIG.levelClearBonus * (this.levelIndex + 1);
+      this.score += levelBonus;
+      this.celebrationTimer = 2.2;
+
+      if (this.levelIndex >= PUZZLE_LEVELS.length - 1) {
+        this.allComplete = true;
+        this.lastRewardMessage = `Grand Harmony! +${levelBonus}`;
+      } else {
+        this.lastRewardMessage = `Puzzle Solved! +${levelBonus}`;
+      }
+      this.lastRewardTimer = 3.2;
+    }
+
+    return { lockedTargets, levelJustSolved, levelBonus };
+  }
+
+  /**
+   * Move to the next puzzle level (wraps around if restarting after completion).
+   * @returns {boolean} True if advanced to a new level
+   */
+  nextLevel() {
+    if (this.levelIndex < PUZZLE_LEVELS.length - 1) {
+      this.loadLevel(this.levelIndex + 1);
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * Reset current level progress cleanly without wiping total score.
+   */
+  resetCurrentLevel() {
+    this.loadLevel(this.levelIndex);
+  }
+
+  /**
+   * Full campaign reset.
+   */
+  restartAll() {
+    this.score = 0;
+    this.completedCount = 0;
+    this.allComplete = false;
+    this.lastRewardMessage = '';
+    this.lastRewardTimer = 0;
+    this.loadLevel(0);
+  }
+
+  getLockedCount() {
+    let count = 0;
+    for (const t of this.targets) {
+      if (t.locked) count += 1;
+    }
+    return count;
+  }
+
+  /**
+   * Average accuracy (0..1) across targets currently aligned or locked.
+   * @returns {number}
+   */
+  getAverageAccuracy() {
+    let sum = 0;
+    let count = 0;
+    for (const t of this.targets) {
+      if (t.locked) {
+        sum += Math.max(t.evaluation.accuracy, 0.85);
+        count += 1;
+      } else if (t.evaluation.hasDivider) {
+        sum += t.evaluation.proximity * 0.6;
+        count += 1;
+      }
+    }
+    return count > 0 ? sum / count : 0;
+  }
+}
