@@ -77,6 +77,7 @@ export class KaleidoGame {
     this.ui = new UIManager({
       onToggleLight: () => this.toggleLight(),
       onToggleInfo: () => this.toggleInfo(),
+      onFlipTide: () => this.flipTide(),
       onCycleSymmetry: () => this.cycleSymmetry(),
       onReset: () => this.resetScene(),
       onNextPuzzle: () => this.advancePuzzle(),
@@ -132,6 +133,9 @@ export class KaleidoGame {
         break;
       case 'toggleLight':
         this.toggleLight();
+        break;
+      case 'flipTide':
+        this.flipTide();
         break;
       case 'cycleSymmetry':
         this.cycleSymmetry();
@@ -340,6 +344,11 @@ export class KaleidoGame {
     this.syncUiLabels();
   }
 
+  flipTide() {
+    this.physics.flipTide();
+    this.syncUiLabels();
+  }
+
   resetScene() {
     this.draggedShardIndex = -1;
     this.draggedStringId = null;
@@ -373,6 +382,7 @@ export class KaleidoGame {
     this.ui.setLightEnabled(this.lightEnabled);
     this.ui.setInfoOpen(this.infoOpen);
     this.ui.setSymmetryOrder(this.physics.symmetryOrder);
+    this.ui.setTideState(this.physics.tideState, this.physics.tideStrength);
     this.ui.setPuzzleHeader({
       index: this.puzzle.levelIndex + 1,
       total: this.puzzle.getLevelCount(),
@@ -519,6 +529,15 @@ export class KaleidoGame {
       this.ui.setStatus(statusText);
     }
 
+    this.ui.setTideState(this.physics.tideState, this.physics.tideStrength);
+
+    const tidePct = Math.round(Math.abs(this.physics.tideStrength) * 100);
+    const tideLabel = this.physics.tideState === 'flood'
+      ? `Flood → ${tidePct}%`
+      : this.physics.tideState === 'ebb'
+        ? `← Ebb ${tidePct}%`
+        : 'Slack';
+
     this.ui.update(timestampMs, {
       mode: this.mode,
       width: this.width,
@@ -529,6 +548,7 @@ export class KaleidoGame {
       score: this.puzzle.score,
       targetsLocked: `${this.puzzle.getLockedCount()} / ${this.puzzle.targets.length}`,
       accuracy: `${Math.round(this.puzzle.getAverageAccuracy() * 100)}%`,
+      tideLabel,
       symmetryOrder: this.physics.symmetryOrder,
       selectedShard: selected ? selected.name : 'None',
       shardSpeed: selected ? selected.speed : 0,

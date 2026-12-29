@@ -12,6 +12,7 @@ import {
   MONOCHORD_STRINGS,
   ROSE_GEOMETRY,
   SYMMETRY_ORDERS,
+  TIDE_CONFIG,
 } from '../config.js';
 
 const TWO_PI = Math.PI * 2;
@@ -252,16 +253,23 @@ export function stepSegment(seg, baseVisualHz, lengthRatio, dt) {
 /**
  * Evaluate exact physical multi-harmonic standing wave displacement along a segment.
  * Always equals exactly 0 at fixed endpoints (u = 0 and u = 1).
+ * Optional `tideSkew` (-1..1) leans the wave profile subtly downstream with the current.
  * @param {StringSegmentState} seg
- * @param {number} u  Normalized position along the segment (0..1)
+ * @param {number} u           Normalized position along the segment (0..1)
+ * @param {number} [tideSkew]  Normalized current lean (-1 ebb .. +1 flood)
  * @returns {number} Normalized displacement (relative to R)
  */
-export function sampleSegmentDisplacement(seg, u) {
+export function sampleSegmentDisplacement(seg, u, tideSkew = 0) {
   if (u <= 0 || u >= 1) return 0;
+
+  // Smooth endpoint-preserving coordinate warp so fixed bridges remain strictly pinned
+  const warp = clamp(tideSkew, -1, 1) * TIDE_CONFIG.stringSkewAmount;
+  const uWarped = clamp(u - warp * Math.sin(Math.PI * u) * 0.45, 0, 1);
+
   let y = 0;
   for (const m of seg.modes) {
     if (m.amplitude <= 0.00018) continue;
-    y += m.amplitude * Math.sin(m.mode * Math.PI * u) * Math.sin(m.phase);
+    y += m.amplitude * Math.sin(m.mode * Math.PI * uWarped) * Math.sin(m.phase);
   }
   return y;
 }
@@ -490,7 +498,103 @@ export class PhysicsWorld {
     /** @type {number} */
     this.lastCollisionTimestamp = -10;
 
+    // Reversing ebb and flood tide state
+    /** @type {number} */
+    this.tidePhase = Math.PI * 0.32; // Begin clearly inside rising Flood tide
+    /** @type {number} */
+    this.tideStrength = 0; // -1 (full Ebb) .. +1 (full Flood)
+    /** @type {number} */
+    this.tideDirection = 1; // -1 ebb, 0 slack, +1 flood
+    /** @type {'flood' | 'ebb' | 'slack'} */
+    this.tideState = 'flood';
+    /** @type {Array<{ xRatio: number, yRatio: number, lengthRatio: number, speedScale: number, alpha: number }>} */
+    this.tideParticles = [];
+
+    this.initTideParticles();
+    this.updateTideState(0);
     this.resetEntities();
+  }
+
+  /**
+   * Populate deterministic translucent tide current streaks across the rose glass.
+   */
+  initTideParticles() {
+    this.tideParticles = [];
+    const count = TIDE_CONFIG.particleCount;
+    for (let i = 0; i < count; i += 1) {
+      // Golden-ratio quasirandom distribution so streaks stay evenly balanced
+      const fx = ((i * 0.61803398875) % 1) * 1.6 - 0.8;
+      const fy = ((i * 0.38196601125 + 0.17) % 1) * 1.44 - 0.72;
+      const len = 0.08 + ((i * 0.29) % 1) * 0.11;
+      const spd = 0.75 + ((i * 0.43) % 1) * 0.55;
+      const alpha = 0.28 + ((i * 0.37) % 1) * 0.44;
+      this.tideParticles.push({
+        xRatio: fx,
+        yRatio: fy,
+        lengthRatio: len,
+        speedScale: spd,
+        alpha,
+      });
+    }
+  }
+
+  /**
+   * Advance the reversing ebb/flood sinusoidal tide cycle and update particle streams.
+   * @param {number} dt
+   */
+  updateTideState(dt) {
+    if (dt > 0) {
+      this.tidePhase = (this.tidePhase + (TWO_PI / TIDE_CONFIG.periodSeconds) * dt) % TWO_PI;
+    }
+
+    const strength = Math.sin(this.tidePhase);
+    this.tideStrength = strength;
+
+    if (strength > TIDE_CONFIG.slackThreshold) {
+      this.tideDirection = 1;
+      this.tideState = 'flood';
+    } else if (strength < -TIDE_CONFIG.slackThreshold) {
+      this.tideDirection = -1;
+      this.tideState = 'ebb';
+    } else {
+      this.tideDirection = 0;
+      this.tideState = 'slack';
+    }
+
+    if (dt > 0) {
+      const driftSpeed = strength * TIDE_CONFIG.particleBaseSpeed;
+      for (const p of this.tideParticles) {
+        p.xRatio += driftSpeed * p.speedScale * dt;
+        const limit = ROSE_GEOMETRY.shardBoundaryRatio + 0.14;
+        if (p.xRatio > limit) p.xRatio = -limit;
+        if (p.xRatio < -limit) p.xRatio = limit;
+      }
+    }
+  }
+
+  /**
+   * Immediately switch between Flood (→) and Ebb (←) peak current states.
+   * @returns {'flood' | 'ebb'}
+   */
+  flipTide() {
+    if (this.tideStrength >= 0) {
+      this.tidePhase = Math.PI * 1.5; // Peak Ebb (←)
+    } else {
+      this.tidePhase = Math.PI * 0.5; // Peak Flood (→)
+    }
+    this.updateTideState(0);
+    return this.tideState === 'ebb' ? 'ebb' : 'flood';
+  }
+
+  /**
+   * Force a specific tide phase angle (useful for deterministic testing & tuning).
+   * @param {'flood' | 'ebb' | 'slack'} state
+   */
+  setTideState(state) {
+    if (state === 'flood') this.tidePhase = Math.PI * 0.5;
+    else if (state === 'ebb') this.tidePhase = Math.PI * 1.5;
+    else this.tidePhase = 0;
+    this.updateTideState(0);
   }
 
   /**
@@ -1137,10 +1241,14 @@ export class PhysicsWorld {
   fixedStep(dt) {
     this.elapsed += dt;
 
+    // 0. Advance reversing ebb/flood tide current cycle & ribbons
+    this.updateTideState(dt);
+
     const shardDrag = Math.exp(-INTERACTION_CONFIG.shardDamping * dt);
     const flashDecay = Math.exp(-5.0 * dt);
+    const tideAccel = this.tideStrength * TIDE_CONFIG.maxShardAccel;
 
-    // 1. Update shards (smooth motion, boundary collisions, trails)
+    // 1. Update shards (smooth motion, tide current force, boundary collisions, trails)
     this.shards.forEach((shard, idx) => {
       shard.prevXRatio = shard.xRatio;
       shard.prevYRatio = shard.yRatio;
@@ -1152,7 +1260,7 @@ export class PhysicsWorld {
       if (shard.dragging) {
         const dx = shard.targetXRatio - shard.xRatio;
         const dy = shard.targetYRatio - shard.yRatio;
-        let desiredVx = dx * INTERACTION_CONFIG.shardDragStiffness;
+        let desiredVx = dx * INTERACTION_CONFIG.shardDragStiffness + tideAccel * TIDE_CONFIG.dragBiasFactor;
         let desiredVy = dy * INTERACTION_CONFIG.shardDragStiffness;
         const desiredSpeed = Math.hypot(desiredVx, desiredVy);
         if (desiredSpeed > INTERACTION_CONFIG.shardDragMaxSpeed) {
@@ -1166,7 +1274,7 @@ export class PhysicsWorld {
         idx === this.selectedShardIndex &&
         (this.keyboardInput.x !== 0 || this.keyboardInput.y !== 0)
       ) {
-        shard.vx += this.keyboardInput.x * INTERACTION_CONFIG.shardAccel * dt;
+        shard.vx += (this.keyboardInput.x * INTERACTION_CONFIG.shardAccel + tideAccel * 0.45) * dt;
         shard.vy += this.keyboardInput.y * INTERACTION_CONFIG.shardAccel * dt;
         const spd = Math.hypot(shard.vx, shard.vy);
         if (spd > INTERACTION_CONFIG.shardMaxSpeed) {
@@ -1175,9 +1283,12 @@ export class PhysicsWorld {
           shard.vy *= s;
         }
       } else {
+        // Free shards drift visibly with the tide; bridge-seated shards hold steady with fret grip
+        const grip = shard.dividingStringId !== null ? TIDE_CONFIG.bridgeGripFactor : 1.0;
+        shard.vx += tideAccel * grip * dt;
         shard.vx *= shardDrag;
         shard.vy *= shardDrag;
-        if (Math.abs(shard.vx) < 0.002) shard.vx = 0;
+        if (Math.abs(shard.vx) < 0.002 && Math.abs(tideAccel * grip) < 0.01) shard.vx = 0;
         if (Math.abs(shard.vy) < 0.002) shard.vy = 0;
       }
 
@@ -1211,8 +1322,34 @@ export class PhysicsWorld {
     // 3. Decay rim highlight
     this.boundaryGlow = this.boundaryGlow > 0.004 ? this.boundaryGlow * Math.exp(-3.8 * dt) : 0;
 
-    // 4. Advance realistic multi-harmonic waves on every string segment
+    // 4. Advance realistic multi-harmonic waves + gentle sympathetic tide current hum
+    const tideMag = Math.abs(this.tideStrength);
+    const tideExcite = tideMag > TIDE_CONFIG.stringExciteThreshold
+      ? (tideMag - TIDE_CONFIG.stringExciteThreshold) / (1 - TIDE_CONFIG.stringExciteThreshold)
+      : 0;
+
     for (const str of this.strings) {
+      if (tideExcite > 0) {
+        // Gentle sustained breathing swell excited by the flowing tide current
+        const harmonicPulse = 0.72 + 0.28 * Math.sin(this.elapsed * 2.1 + str.yRatio * 5.0);
+        const addAmp = TIDE_CONFIG.stringSympathyRate * tideExcite * harmonicPulse * dt;
+        const capAmp = 0.0075 * tideExcite;
+
+        if (str.divisionPoint !== null) {
+          if (str.leftSegment.modes[0].amplitude < capAmp) {
+            str.leftSegment.modes[0].amplitude += addAmp;
+            str.leftSegment.peakEnvelope = Math.max(str.leftSegment.peakEnvelope, str.leftSegment.modes[0].amplitude);
+          }
+          if (str.rightSegment.modes[0].amplitude < capAmp) {
+            str.rightSegment.modes[0].amplitude += addAmp;
+            str.rightSegment.peakEnvelope = Math.max(str.rightSegment.peakEnvelope, str.rightSegment.modes[0].amplitude);
+          }
+        } else if (str.wholeSegment.modes[0].amplitude < capAmp) {
+          str.wholeSegment.modes[0].amplitude += addAmp;
+          str.wholeSegment.peakEnvelope = Math.max(str.wholeSegment.peakEnvelope, str.wholeSegment.modes[0].amplitude);
+        }
+      }
+
       if (str.divisionPoint !== null) {
         const leftSum = stepSegment(str.leftSegment, str.visualHz, str.divisionPoint, dt);
         const rightSum = stepSegment(str.rightSegment, str.visualHz, 1 - str.divisionPoint, dt);
@@ -1270,6 +1407,9 @@ export class PhysicsWorld {
     this.accumulator = 0;
     this.elapsed = 0;
     this.symmetryOrder = DEFAULT_SYMMETRY_ORDER;
+    this.tidePhase = Math.PI * 0.32;
+    this.initTideParticles();
+    this.updateTideState(0);
     this.resetEntities();
   }
 }

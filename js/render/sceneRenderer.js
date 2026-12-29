@@ -31,6 +31,7 @@ export class SceneRenderer {
 
     ctx.save();
     this.drawReadabilityScrim(ctx, bounds);
+    this.drawTideCurrents(ctx, physics);
     this.drawSymmetryGuides(ctx, bounds, physics.symmetryOrder, physics.boundaryGlow);
     if (options.puzzle?.celebrationTimer > 0) {
       this.drawCelebrationBloom(ctx, bounds, options.puzzle.celebrationTimer);
@@ -44,6 +45,157 @@ export class SceneRenderer {
     this.drawDragTether(ctx, physics);
     this.drawSymmetryShards(ctx, physics);
     this.drawRatioBadges(ctx, physics);
+    this.drawTideIndicator(ctx, physics);
+    ctx.restore();
+  }
+
+  /**
+   * Render luminous reversing ebb (← violet-sapphire) and flood (→ aqua-teal)
+   * current ribbons with subtle directional arrowheads clipped to the rose glass.
+   * @param {CanvasRenderingContext2D} ctx
+   * @param {import('../physics/physics.js').PhysicsWorld} physics
+   */
+  drawTideCurrents(ctx, physics) {
+    const { bounds, tideParticles, tideStrength, tideState } = physics;
+    const mag = Math.abs(tideStrength);
+    if (mag < 0.04 || tideParticles.length === 0) return;
+
+    const { centerX, centerY, radius } = bounds;
+    const clipR = radius * ROSE_GEOMETRY.outerBorderInnerRatio;
+    const isFlood = tideState === 'flood';
+    const dir = tideStrength >= 0 ? 1 : -1;
+    const baseRgb = isFlood ? '94, 230, 245' : '164, 140, 255';
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(centerX, centerY, clipR, 0, TWO_PI);
+    ctx.clip();
+
+    // Very soft directional tint wash across the upstream side of the glass
+    const wash = ctx.createLinearGradient(
+      centerX - dir * clipR,
+      centerY,
+      centerX + dir * clipR,
+      centerY
+    );
+    wash.addColorStop(0, `rgba(${baseRgb}, ${(mag * 0.10).toFixed(3)})`);
+    wash.addColorStop(0.5, `rgba(${baseRgb}, ${(mag * 0.035).toFixed(3)})`);
+    wash.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = wash;
+    ctx.fillRect(centerX - clipR, centerY - clipR, clipR * 2, clipR * 2);
+
+    ctx.lineCap = 'round';
+    tideParticles.forEach((p, idx) => {
+      const px = centerX + p.xRatio * radius;
+      const py = centerY + p.yRatio * radius;
+      const halfLen = (p.lengthRatio * (0.45 + mag * 0.75) * radius) * 0.5;
+      const xTail = px - dir * halfLen;
+      const xHead = px + dir * halfLen;
+
+      const grad = ctx.createLinearGradient(xTail, py, xHead, py);
+      const peakAlpha = p.alpha * mag * 0.42;
+      grad.addColorStop(0, `rgba(${baseRgb}, 0)`);
+      grad.addColorStop(0.7, `rgba(${baseRgb}, ${peakAlpha.toFixed(3)})`);
+      grad.addColorStop(1, `rgba(${baseRgb}, ${(peakAlpha * 1.15).toFixed(3)})`);
+
+      ctx.beginPath();
+      ctx.moveTo(xTail, py);
+      ctx.lineTo(xHead, py);
+      ctx.strokeStyle = grad;
+      ctx.lineWidth = Math.max(1.1, radius * 0.0052);
+      ctx.stroke();
+
+      // Subtle arrowhead chevron on every 3rd ribbon so direction reads instantaneously
+      if (idx % 3 === 0) {
+        const chev = Math.max(3, radius * 0.015);
+        ctx.beginPath();
+        ctx.moveTo(xHead - dir * chev, py - chev * 0.55);
+        ctx.lineTo(xHead, py);
+        ctx.lineTo(xHead - dir * chev, py + chev * 0.55);
+        ctx.strokeStyle = `rgba(${baseRgb}, ${(peakAlpha * 1.1).toFixed(3)})`;
+        ctx.lineWidth = Math.max(1.0, radius * 0.004);
+        ctx.stroke();
+      }
+    });
+
+    ctx.restore();
+  }
+
+  /**
+   * Compact gilded tide compass gauge inside the lower inner rim showing
+   * current state (FLOOD → / ← EBB / SLACK) and live strength bar.
+   * @param {CanvasRenderingContext2D} ctx
+   * @param {import('../physics/physics.js').PhysicsWorld} physics
+   */
+  drawTideIndicator(ctx, physics) {
+    const { bounds, tideStrength, tideState } = physics;
+    const { centerX, centerY, radius } = bounds;
+    if (radius < 110) return;
+
+    const mag = clamp(Math.abs(tideStrength), 0, 1);
+    const pct = Math.round(mag * 100);
+    const y = centerY + radius * 0.70;
+    const pillW = Math.max(118, radius * 0.48);
+    const pillH = Math.max(20, radius * 0.088);
+    const r = pillH * 0.5;
+    const xL = centerX - pillW * 0.5;
+    const xR = centerX + pillW * 0.5;
+
+    const isFlood = tideState === 'flood';
+    const isEbb = tideState === 'ebb';
+    const accent = isFlood ? '#6eeaf5' : isEbb ? '#b6a3ff' : '#e0c588';
+    const label = isFlood
+      ? `FLOOD → ${pct}%`
+      : isEbb
+        ? `← EBB ${pct}%`
+        : '· SLACK ·';
+
+    ctx.save();
+    // Rounded backing pill
+    ctx.beginPath();
+    ctx.moveTo(xL + r, y - r);
+    ctx.lineTo(xR - r, y - r);
+    ctx.arc(xR - r, y, r, -Math.PI / 2, Math.PI / 2);
+    ctx.lineTo(xL + r, y + r);
+    ctx.arc(xL + r, y, r, Math.PI / 2, Math.PI * 1.5);
+    ctx.closePath();
+
+    ctx.fillStyle = 'rgba(10, 13, 24, 0.80)';
+    ctx.fill();
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = isFlood
+      ? 'rgba(94, 230, 245, 0.48)'
+      : isEbb
+        ? 'rgba(164, 140, 255, 0.48)'
+        : 'rgba(219, 185, 118, 0.34)';
+    ctx.stroke();
+
+    // Subtle internal bidirectional strength bar along bottom edge of pill
+    const barHalf = (pillW - pillH * 0.9) * 0.5;
+    const barY = y + r * 0.56;
+    ctx.beginPath();
+    ctx.moveTo(centerX - barHalf, barY);
+    ctx.lineTo(centerX + barHalf, barY);
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+    ctx.lineWidth = 2;
+    ctx.lineCap = 'round';
+    ctx.stroke();
+
+    if (mag > 0.02) {
+      ctx.beginPath();
+      ctx.moveTo(centerX, barY);
+      ctx.lineTo(centerX + tideStrength * barHalf, barY);
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 2.4;
+      ctx.stroke();
+    }
+
+    const fontSize = Math.max(9, Math.round(radius * 0.032));
+    ctx.font = `700 ${fontSize}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = accent;
+    ctx.fillText(label, centerX, y - r * 0.16);
     ctx.restore();
   }
 
@@ -311,6 +463,7 @@ export class SceneRenderer {
           dragPx: 0,
           dragLocalT: 0.5,
           ratioLockFlash: str.ratioLockFlash,
+          tideSkew: physics.tideStrength,
         });
 
         this.drawStringSegment(ctx, bridgeX, xEnd, yBase, str.rightSegment, {
@@ -321,6 +474,7 @@ export class SceneRenderer {
           dragPx: 0,
           dragLocalT: 0.5,
           ratioLockFlash: str.ratioLockFlash,
+          tideSkew: physics.tideStrength,
         });
 
         // Crisp gilded divider node / movable bridge pin on the string
@@ -353,6 +507,7 @@ export class SceneRenderer {
           dragPx: str.dragOffsetY * radius,
           dragLocalT: str.dragPosT,
           ratioLockFlash: 0,
+          tideSkew: physics.tideStrength,
         });
       }
 
@@ -406,13 +561,14 @@ export class SceneRenderer {
    *   dragPx: number,
    *   dragLocalT: number,
    *   ratioLockFlash: number,
+   *   tideSkew: number,
    * }} opts
    */
   drawStringSegment(ctx, x0, x1, yBase, seg, opts) {
     const span = x1 - x0;
     if (span <= 2) return;
 
-    const { radius, color, hovered, reducedMotion, dragPx, dragLocalT, ratioLockFlash } = opts;
+    const { radius, color, hovered, reducedMotion, dragPx, dragLocalT, ratioLockFlash, tideSkew } = opts;
     const isVibrating = seg.peakEnvelope > 0.0004 || Math.abs(dragPx) > 0.25;
 
     // Triangular bow-pull curve helper when dragging a string directly
@@ -427,7 +583,7 @@ export class SceneRenderer {
       for (let i = 0; i <= SEGMENT_SAMPLES; i += 1) {
         const u = i / SEGMENT_SAMPLES;
         const x = x0 + span * u;
-        const wavePx = reducedMotion ? 0 : sampleSegmentDisplacement(seg, u) * radius;
+        const wavePx = reducedMotion ? 0 : sampleSegmentDisplacement(seg, u, tideSkew) * radius;
         const y = yBase + wavePx + sampleDragY(u);
         if (i === 0) ctx.moveTo(x, y);
         else ctx.lineTo(x, y);

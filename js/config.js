@@ -156,11 +156,29 @@ export const HARMONIC_DIVISIONS = Object.freeze([
 ]);
 
 /**
+ * Reversing ebb and flood tide current parameters.
+ * Positive flow = Flood (→ right), Negative flow = Ebb (← left).
+ */
+export const TIDE_CONFIG = Object.freeze({
+  periodSeconds: 18.0, // Full Flood -> Slack -> Ebb -> Slack cycle
+  slackThreshold: 0.10, // |strength| below this reads as calm slack water
+  maxShardAccel: 0.42, // Open-glass current acceleration (R / s^2)
+  bridgeGripFactor: 0.04, // Seated bridge pin resists drift so ratio locks stay stable
+  dragBiasFactor: 0.08, // Subtle current feel while dragging with the mouse
+  stringExciteThreshold: 0.18, // Current strength at which strings begin to hum gently
+  stringSympathyRate: 0.022, // Gentle amplitude excitation rate per second at peak tide
+  stringSkewAmount: 0.24, // Directional wave lean toward current direction
+  particleCount: 28, // Drifting current ribbon streaks inside the rose glass
+  particleBaseSpeed: 0.26, // Visual ribbon drift speed (R / s) at peak tide
+});
+
+/**
  * Default shortcut bindings mapped to descriptive actions.
  */
 export const KEY_BINDINGS = Object.freeze({
   toggleInfo: Object.freeze(['KeyH', 'KeyI']),
   toggleLight: Object.freeze(['KeyL']),
+  flipTide: Object.freeze(['KeyT']),
   cycleSymmetry: Object.freeze(['KeyM']),
   cycleShardNext: Object.freeze(['KeyE', 'Tab']),
   cycleShardPrev: Object.freeze(['KeyQ']),

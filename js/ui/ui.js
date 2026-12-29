@@ -8,6 +8,7 @@ export class UIManager {
    * @param {{
    *   onToggleLight?: () => void,
    *   onToggleInfo?: () => void,
+   *   onFlipTide?: () => void,
    *   onCycleSymmetry?: () => void,
    *   onReset?: () => void,
    *   onNextPuzzle?: () => void,
@@ -16,12 +17,14 @@ export class UIManager {
   constructor(callbacks = {}) {
     this.onToggleLight = callbacks.onToggleLight ?? (() => {});
     this.onToggleInfo = callbacks.onToggleInfo ?? (() => {});
+    this.onFlipTide = callbacks.onFlipTide ?? (() => {});
     this.onCycleSymmetry = callbacks.onCycleSymmetry ?? (() => {});
     this.onReset = callbacks.onReset ?? (() => {});
     this.onNextPuzzle = callbacks.onNextPuzzle ?? (() => {});
 
     this.elements = {
       btnNext: document.getElementById('btn-next'),
+      btnTide: document.getElementById('btn-tide'),
       btnSymmetry: document.getElementById('btn-symmetry'),
       btnReset: document.getElementById('btn-reset'),
       btnShimmer: document.getElementById('btn-shimmer'),
@@ -36,6 +39,7 @@ export class UIManager {
       infoScore: document.getElementById('info-score'),
       infoTargets: document.getElementById('info-targets'),
       infoAccuracy: document.getElementById('info-accuracy'),
+      infoTide: document.getElementById('info-tide'),
       infoSymmetry: document.getElementById('info-symmetry'),
       infoShard: document.getElementById('info-shard'),
       infoSpeed: document.getElementById('info-speed'),
@@ -59,18 +63,39 @@ export class UIManager {
     this.lastHudRefresh = 0;
     /** @type {string} */
     this.lastPuzzleSig = '';
+    /** @type {string} */
+    this.lastTideState = '';
 
     this.handleNextClick = () => this.onNextPuzzle();
+    this.handleTideClick = () => this.onFlipTide();
     this.handleSymmetryClick = () => this.onCycleSymmetry();
     this.handleResetClick = () => this.onReset();
     this.handleLightClick = () => this.onToggleLight();
     this.handleInfoClick = () => this.onToggleInfo();
 
     this.elements.btnNext?.addEventListener('click', this.handleNextClick);
+    this.elements.btnTide?.addEventListener('click', this.handleTideClick);
     this.elements.btnSymmetry?.addEventListener('click', this.handleSymmetryClick);
     this.elements.btnReset?.addEventListener('click', this.handleResetClick);
     this.elements.btnShimmer?.addEventListener('click', this.handleLightClick);
     this.elements.btnInfo?.addEventListener('click', this.handleInfoClick);
+  }
+
+  /**
+   * Update tide button label & style only when state changes.
+   * @param {'flood' | 'ebb' | 'slack'} state
+   * @param {number} strength
+   */
+  setTideState(state, strength) {
+    void strength;
+    if (!this.elements.btnTide || state === this.lastTideState) return;
+    this.lastTideState = state;
+    this.elements.btnTide.dataset.tide = state;
+    this.elements.btnTide.textContent = state === 'flood'
+      ? 'Flood →'
+      : state === 'ebb'
+        ? '← Ebb'
+        : 'Slack';
   }
 
   /**
@@ -172,6 +197,7 @@ export class UIManager {
    *   score: number,
    *   targetsLocked: string,
    *   accuracy: string,
+   *   tideLabel: string,
    *   symmetryOrder: number,
    *   selectedShard: string,
    *   shardSpeed: number,
@@ -194,6 +220,7 @@ export class UIManager {
     if (elements.infoScore) elements.infoScore.textContent = `${state.score} pts`;
     if (elements.infoTargets) elements.infoTargets.textContent = state.targetsLocked;
     if (elements.infoAccuracy) elements.infoAccuracy.textContent = state.accuracy;
+    if (elements.infoTide) elements.infoTide.textContent = state.tideLabel;
     if (elements.infoSymmetry) elements.infoSymmetry.textContent = `${state.symmetryOrder}-fold`;
     if (elements.infoShard) elements.infoShard.textContent = state.selectedShard;
     if (elements.infoSpeed) elements.infoSpeed.textContent = `${state.shardSpeed.toFixed(2)} R/s`;
@@ -230,6 +257,7 @@ export class UIManager {
 
   destroy() {
     this.elements.btnNext?.removeEventListener('click', this.handleNextClick);
+    this.elements.btnTide?.removeEventListener('click', this.handleTideClick);
     this.elements.btnSymmetry?.removeEventListener('click', this.handleSymmetryClick);
     this.elements.btnReset?.removeEventListener('click', this.handleResetClick);
     this.elements.btnShimmer?.removeEventListener('click', this.handleLightClick);

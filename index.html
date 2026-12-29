@@ -44,6 +44,15 @@
             Next
           </button>
           <button
+            id="btn-tide"
+            class="hud-btn hud-btn-tide"
+            type="button"
+            data-tide="flood"
+            title="Reverse ebb / flood tide current (T)"
+          >
+            Flood &rarr;
+          </button>
+          <button
             id="btn-symmetry"
             class="hud-btn"
             type="button"
@@ -98,6 +107,8 @@
             <dd id="info-targets">0 / 1</dd>
             <dt>Accuracy</dt>
             <dd id="info-accuracy">0%</dd>
+            <dt>Tide</dt>
+            <dd id="info-tide">Flood &rarr;</dd>
           </dl>
         </div>
 
@@ -150,6 +161,7 @@
             <kbd>WASD</kbd> / <kbd>Arrows</kbd> Move &middot;
             <kbd>Tab</kbd>/<kbd>Q</kbd>/<kbd>E</kbd> Select<br>
             <kbd>1</kbd>&ndash;<kbd>6</kbd> / <kbd>Space</kbd> Pluck &middot;
+            <kbd>T</kbd> Flip Tide &middot;
             <kbd>M</kbd> Symmetry &middot;
             <kbd>Enter</kbd> Next
           </p>
