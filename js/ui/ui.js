@@ -60,8 +60,9 @@ export class UIManager {
       targetChips: document.getElementById('target-chips'),
       guidePill: document.getElementById('guide-pill'),
 
-      // Pause overlay modal
+      // Pause / Timeout overlay modal
       pauseOverlay: document.getElementById('pause-overlay'),
+      pauseTitle: document.getElementById('pause-title'),
       pauseLevel: document.getElementById('pause-level'),
       pauseTimer: document.getElementById('pause-timer'),
       pauseProgress: document.getElementById('pause-progress'),
@@ -152,6 +153,7 @@ export class UIManager {
    * }} summary
    */
   setPaused(paused, summary) {
+    const isTimeout = summary.mode === 'timeout';
     const timerStr = formatTimer(summary.timerSeconds);
     const tidePct = Math.round(Math.abs(summary.tideStrength) * 100);
     const tideText = summary.tideState === 'flood'
@@ -159,16 +161,26 @@ export class UIManager {
       : summary.tideState === 'ebb'
         ? `← Ebb ${tidePct}%`
         : 'Slack';
-    const sig = `${paused}:${summary.levelLabel}:${timerStr}:${summary.progressPct}:${summary.score}:${tideText}`;
+    const sig = `${paused}:${isTimeout}:${summary.levelLabel}:${timerStr}:${summary.progressPct}:${summary.score}:${tideText}`;
     if (sig === this.lastPauseSig) return;
     this.lastPauseSig = sig;
 
     if (this.elements.btnPause) {
-      this.elements.btnPause.textContent = paused ? 'Resume' : 'Pause';
-      this.elements.btnPause.setAttribute('aria-pressed', String(paused));
+      this.elements.btnPause.textContent = paused && !isTimeout ? 'Resume' : 'Pause';
+      this.elements.btnPause.setAttribute('aria-pressed', String(paused && !isTimeout));
     }
     if (this.elements.pauseOverlay) {
       this.elements.pauseOverlay.hidden = !paused;
+    }
+    if (this.elements.pauseTitle) {
+      this.elements.pauseTitle.textContent = isTimeout ? 'Time Up' : 'Paused';
+    }
+    if (this.elements.btnResume) {
+      this.elements.btnResume.hidden = isTimeout;
+    }
+    if (this.elements.btnPauseRestart) {
+      this.elements.btnPauseRestart.textContent = isTimeout ? 'Try Again' : 'Restart Puzzle';
+      this.elements.btnPauseRestart.className = isTimeout ? 'hud-btn hud-btn-primary' : 'hud-btn';
     }
     if (this.elements.statusDot) {
       this.elements.statusDot.dataset.paused = String(paused);
@@ -218,11 +230,14 @@ export class UIManager {
    * }} info
    */
   setPuzzleHeader(info) {
-    // 1. Timer (updates only when whole second ticks)
+    // 1. Timer (updates only when whole second ticks or urgency changes)
     const timerText = formatTimer(info.timerSeconds);
-    if (timerText !== this.lastTimerText && this.elements.puzzleTimer) {
-      this.lastTimerText = timerText;
+    const urgent = Boolean(info.timerUrgent);
+    const timerSig = `${timerText}:${urgent}`;
+    if (timerSig !== this.lastTimerText && this.elements.puzzleTimer) {
+      this.lastTimerText = timerSig;
       this.elements.puzzleTimer.textContent = timerText;
+      this.elements.puzzleTimer.dataset.urgent = String(urgent);
     }
 
     // 2. Smooth progress bar & percentage text

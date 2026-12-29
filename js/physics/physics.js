@@ -639,6 +639,8 @@ export class PhysicsWorld {
     /** @type {number} */
     this.tideScale = 1.0; // Per-level intensity multiplier (calmer on Level 1)
     /** @type {number} */
+    this.tidePeriodSeconds = TIDE_CONFIG.periodSeconds; // Per-level reversing period
+    /** @type {number} */
     this.tideStrength = 0; // -1 (full Ebb) .. +1 (full Flood)
     /** @type {number} */
     this.tideDirection = 1; // -1 ebb, 0 slack, +1 flood
@@ -681,7 +683,8 @@ export class PhysicsWorld {
    */
   updateTideState(dt) {
     if (dt > 0) {
-      this.tidePhase = (this.tidePhase + (TWO_PI / TIDE_CONFIG.periodSeconds) * dt) % TWO_PI;
+      const period = Math.max(4, this.tidePeriodSeconds);
+      this.tidePhase = (this.tidePhase + (TWO_PI / period) * dt) % TWO_PI;
     }
 
     const strength = Math.sin(this.tidePhase) * this.tideScale;
@@ -741,6 +744,14 @@ export class PhysicsWorld {
   setTideScale(scale) {
     this.tideScale = clamp(scale, 0, 1.5);
     this.updateTideState(0);
+  }
+
+  /**
+   * Override the reversing ebb/flood tide cycle period in seconds (faster on Level 2+).
+   * @param {number | null} seconds
+   */
+  setTidePeriod(seconds) {
+    this.tidePeriodSeconds = seconds && seconds > 0 ? seconds : TIDE_CONFIG.periodSeconds;
   }
 
   /**

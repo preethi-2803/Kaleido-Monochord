@@ -31,6 +31,9 @@ export class SceneRenderer {
 
     ctx.save();
     this.drawReadabilityScrim(ctx, bounds);
+    if (options.puzzle?.hasSplitLanes()) {
+      this.drawSplitLanes(ctx, physics, options.puzzle);
+    }
     this.drawTideCurrents(ctx, physics);
     this.drawSymmetryGuides(ctx, physics, options.puzzle ?? null);
     if (options.puzzle?.celebrationTimer > 0) {
@@ -49,6 +52,96 @@ export class SceneRenderer {
     this.drawAxisHandle(ctx, physics, options.puzzle ?? null);
     this.drawRatioBadges(ctx, physics);
     this.drawTideIndicator(ctx, physics);
+    ctx.restore();
+  }
+
+  /**
+   * Draw split upper/lower twin resonance lanes with a central brass divider bar,
+   * lane labels, and a harmonic link line connecting the two simultaneous targets.
+   * @param {CanvasRenderingContext2D} ctx
+   * @param {import('../physics/physics.js').PhysicsWorld} physics
+   * @param {import('../core/puzzle.js').PuzzleEngine} puzzle
+   */
+  drawSplitLanes(ctx, physics, puzzle) {
+    const { bounds, strings } = physics;
+    const { centerX, centerY, radius } = bounds;
+    const clipR = radius * ROSE_GEOMETRY.outerBorderInnerRatio;
+    const spanR = radius * ROSE_GEOMETRY.chordSpanRatio;
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(centerX, centerY, clipR, 0, TWO_PI);
+    ctx.clip();
+
+    // Subtle complementary tint washes separating upper (teal-sapphire) and lower (amber-violet) lanes
+    const upperGrad = ctx.createLinearGradient(centerX, centerY - clipR, centerX, centerY);
+    upperGrad.addColorStop(0, 'rgba(64, 190, 232, 0.14)');
+    upperGrad.addColorStop(1, 'rgba(64, 190, 232, 0.03)');
+    ctx.fillStyle = upperGrad;
+    ctx.fillRect(centerX - clipR, centerY - clipR, clipR * 2, clipR);
+
+    const lowerGrad = ctx.createLinearGradient(centerX, centerY, centerX, centerY + clipR);
+    lowerGrad.addColorStop(0, 'rgba(222, 162, 86, 0.03)');
+    lowerGrad.addColorStop(1, 'rgba(182, 118, 224, 0.14)');
+    ctx.fillStyle = lowerGrad;
+    ctx.fillRect(centerX - clipR, centerY, clipR * 2, clipR);
+
+    // Central horizontal brass split-lane divider
+    const bothLocked = puzzle.targets.length >= 2 && puzzle.targets.every((t) => t.locked);
+    ctx.beginPath();
+    ctx.moveTo(centerX - spanR, centerY);
+    ctx.lineTo(centerX + spanR, centerY);
+    ctx.strokeStyle = bothLocked
+      ? 'rgba(116, 244, 198, 0.72)'
+      : 'rgba(232, 196, 122, 0.44)';
+    ctx.lineWidth = Math.max(1.2, radius * 0.005);
+    ctx.setLineDash([8, 6]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Discreet lane tags near the inner left edge
+    if (radius >= 120) {
+      const fontSize = Math.max(8, Math.round(radius * 0.026));
+      ctx.font = `700 ${fontSize}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'bottom';
+      ctx.fillStyle = 'rgba(130, 226, 245, 0.56)';
+      ctx.fillText('UPPER LANE', centerX - spanR + 8, centerY - 6);
+      ctx.textBaseline = 'top';
+      ctx.fillStyle = 'rgba(242, 206, 146, 0.56)';
+      ctx.fillText('LOWER LANE', centerX - spanR + 8, centerY + 6);
+    }
+
+    // Twin resonance link connecting the two simultaneous lane target beacons
+    if (puzzle.targets.length >= 2) {
+      const tA = puzzle.targets[0];
+      const tB = puzzle.targets[1];
+      const sA = strings.find((s) => s.id === tA.stringId);
+      const sB = strings.find((s) => s.id === tB.stringId);
+      if (sA && sB) {
+        const hA = getChordHalfSpan(sA.yRatio).xHalfRatio;
+        const hB = getChordHalfSpan(sB.yRatio).xHalfRatio;
+        const xA = centerX + (-hA + tA.targetP * 2 * hA) * radius;
+        const yA = centerY + sA.yRatio * radius;
+        const xB = centerX + (-hB + tB.targetP * 2 * hB) * radius;
+        const yB = centerY + sB.yRatio * radius;
+
+        ctx.beginPath();
+        ctx.moveTo(xA, yA);
+        ctx.lineTo(xB, yB);
+        if (bothLocked) {
+          ctx.strokeStyle = 'rgba(116, 244, 198, 0.78)';
+          ctx.lineWidth = Math.max(2, radius * 0.008);
+        } else {
+          ctx.setLineDash([4, 6]);
+          ctx.strokeStyle = 'rgba(242, 212, 138, 0.30)';
+          ctx.lineWidth = Math.max(1.1, radius * 0.0038);
+        }
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+    }
+
     ctx.restore();
   }
 

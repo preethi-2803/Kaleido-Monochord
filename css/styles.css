@@ -173,6 +173,13 @@ body {
   white-space: nowrap;
 }
 
+.puzzle-timer[data-urgent="true"] {
+  color: #ffd0cc;
+  background: rgba(88, 22, 28, 0.85);
+  border-color: rgba(255, 112, 122, 0.78);
+  box-shadow: 0 0 10px rgba(227, 101, 123, 0.45);
+}
+
 .progress-wrap {
   display: inline-flex;
   align-items: center;

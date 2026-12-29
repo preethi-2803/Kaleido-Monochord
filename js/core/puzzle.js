@@ -39,16 +39,21 @@ export const PUZZLE_LEVELS = Object.freeze([
   }),
   Object.freeze({
     id: 'lvl-2',
-    name: 'Pythagorean Fifth',
-    description: 'Correct the -22° axis and balance opposite fifths.',
+    name: 'Twin Resonance',
+    description: 'Balance split-lane targets (S2 2:1 & S5 1:2) and align the axis before time runs out.',
     roseLayout: 'simple',
-    tideScale: 0.48,
+    splitLanes: true,
+    tideScale: 0.92,
+    tidePeriodSeconds: 12.0,
+    timeLimitSeconds: 45,
+    lockTolerance: 0.017,
+    holdSeconds: 0.65,
     guided: false,
     initialAxisOffsetDeg: -22,
     targetAxisAngleDeg: 0,
     targets: Object.freeze([
-      Object.freeze({ id: 't2-1', stringId: 'str-2', stringKey: '2', targetP: 2 / 3, segRatio: '2:1', interval: 'Fifth', pitchRatio: '3:2' }),
-      Object.freeze({ id: 't2-2', stringId: 'str-5', stringKey: '5', targetP: 1 / 3, segRatio: '1:2', interval: 'Fifth', pitchRatio: '3:2' }),
+      Object.freeze({ id: 't2-1', stringId: 'str-2', stringKey: '2', lane: 'upper', targetP: 2 / 3, segRatio: '2:1', interval: 'Fifth', pitchRatio: '3:2' }),
+      Object.freeze({ id: 't2-2', stringId: 'str-5', stringKey: '5', lane: 'lower', targetP: 1 / 3, segRatio: '1:2', interval: 'Fifth', pitchRatio: '3:2' }),
     ]),
   }),
   Object.freeze({
@@ -242,6 +247,46 @@ export class PuzzleEngine {
   }
 
   /**
+   * Optional per-level tide cycle period override (faster reversing tide on Level 2+).
+   * @returns {number | null}
+   */
+  getTidePeriodSeconds() {
+    return this.getCurrentLevel().tidePeriodSeconds ?? null;
+  }
+
+  /**
+   * Optional countdown time limit in seconds (null for relaxed untimed levels).
+   * @returns {number | null}
+   */
+  getTimeLimitSeconds() {
+    return this.getCurrentLevel().timeLimitSeconds ?? null;
+  }
+
+  /**
+   * Whether the current level renders the split upper/lower twin resonance lanes.
+   * @returns {boolean}
+   */
+  hasSplitLanes() {
+    return Boolean(this.getCurrentLevel().splitLanes);
+  }
+
+  /**
+   * Active lock tolerance for the current level (tighter on harder levels).
+   * @returns {number}
+   */
+  getLockTolerance() {
+    return this.getCurrentLevel().lockTolerance ?? PUZZLE_CONFIG.lockTolerance;
+  }
+
+  /**
+   * Active hold-to-lock duration for the current level (longer on harder levels).
+   * @returns {number}
+   */
+  getHoldSeconds() {
+    return this.getCurrentLevel().holdSeconds ?? PUZZLE_CONFIG.holdSeconds;
+  }
+
+  /**
    * Produce step-by-step guided coaching text & cue target for Level 1 (or concise goal otherwise).
    * @returns {{
    *   step: number,
@@ -267,12 +312,20 @@ export class PuzzleEngine {
 
     if (!level.guided) {
       const remaining = this.targets.filter((t) => !t.locked).length;
+      let text;
+      if (remaining === 0 && !this.axisChallenge.isAligned) {
+        text = 'Both targets locked — align the rose axis to 0°!';
+      } else if (level.splitLanes) {
+        text = remaining === 2
+          ? 'Split lanes · Lock upper S2 (2:1) & lower S5 (1:2) against the tide'
+          : 'One lane locked — hold the opposite lane ratio steady!';
+      } else {
+        text = level.description;
+      }
       return {
         step: 0,
         totalSteps: 0,
-        text: remaining > 0
-          ? level.description
-          : 'All ratios locked — align the rose axis to 0°.',
+        text,
         cueTargetId: this.targets.find((t) => !t.locked)?.id ?? null,
         highlightAxisKnob: !this.axisChallenge.isAligned && remaining === 0,
       };
@@ -413,11 +466,18 @@ export class PuzzleEngine {
       this.axisChallenge.isAligned = true;
     }
 
+    const levelTolerance = this.getLockTolerance();
+    const levelHoldSeconds = this.getHoldSeconds();
+
     for (const target of this.targets) {
       target.flash = target.flash > 0.005 ? target.flash * Math.exp(-2.6 * dt) : 0;
 
       const str = strings.find((s) => s.id === target.stringId);
-      const evalResult = evaluateTargetRatio(str ? str.divisionPoint : null, target.targetP);
+      const evalResult = evaluateTargetRatio(
+        str ? str.divisionPoint : null,
+        target.targetP,
+        levelTolerance
+      );
       target.evaluation = evalResult;
 
       if (this.levelSolved) continue;
@@ -425,7 +485,7 @@ export class PuzzleEngine {
       if (evalResult.isAligned) {
         if (!target.locked) {
           target.lockProgress = clamp(
-            target.lockProgress + dt / PUZZLE_CONFIG.holdSeconds,
+            target.lockProgress + dt / levelHoldSeconds,
             0,
             1
           );
