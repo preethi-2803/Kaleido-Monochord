@@ -21,6 +21,9 @@ export class UIManager {
    * @param {{
    *   onToggleLight?: () => void,
    *   onToggleInfo?: () => void,
+   *   onToggleMute?: () => void,
+   *   onMusicVolume?: (value: number) => void,
+   *   onSfxVolume?: (value: number) => void,
    *   onTogglePause?: () => void,
    *   onOpenLevels?: () => void,
    *   onCloseLevels?: () => void,
@@ -35,6 +38,9 @@ export class UIManager {
   constructor(callbacks = {}) {
     this.onToggleLight = callbacks.onToggleLight ?? (() => {});
     this.onToggleInfo = callbacks.onToggleInfo ?? (() => {});
+    this.onToggleMute = callbacks.onToggleMute ?? (() => {});
+    this.onMusicVolume = callbacks.onMusicVolume ?? (() => {});
+    this.onSfxVolume = callbacks.onSfxVolume ?? (() => {});
     this.onTogglePause = callbacks.onTogglePause ?? (() => {});
     this.onOpenLevels = callbacks.onOpenLevels ?? (() => {});
     this.onCloseLevels = callbacks.onCloseLevels ?? (() => {});
@@ -52,8 +58,12 @@ export class UIManager {
       btnPause: document.getElementById('btn-pause'),
       btnReset: document.getElementById('btn-reset'),
       btnSymmetry: document.getElementById('btn-symmetry'),
+      btnMute: document.getElementById('btn-mute'),
       btnShimmer: document.getElementById('btn-shimmer'),
       btnInfo: document.getElementById('btn-info'),
+      sliderMusic: document.getElementById('slider-music'),
+      sliderSfx: document.getElementById('slider-sfx'),
+      infoAudio: document.getElementById('info-audio'),
 
       // Level selection screen modal
       levelSelectOverlay: document.getElementById('level-select-overlay'),
@@ -166,8 +176,19 @@ export class UIManager {
     this.lastOutcomeSig = '';
     /** @type {string} */
     this.lastIntegritySig = '';
+    /** @type {string} */
+    this.lastAudioSig = '';
 
     this.handleNextClick = () => this.onNextPuzzle();
+    this.handleMuteClick = () => this.onToggleMute();
+    this.handleMusicInput = (e) => {
+      const val = Number(e?.target?.value ?? 0.38);
+      this.onMusicVolume(val);
+    };
+    this.handleSfxInput = (e) => {
+      const val = Number(e?.target?.value ?? 0.72);
+      this.onSfxVolume(val);
+    };
     this.handleOpenLevelsClick = () => this.onOpenLevels();
     this.handleCloseLevelsClick = () => this.onCloseLevels();
     this.handleStartLevel1Click = () => this.onSelectLevel(0);
@@ -194,11 +215,38 @@ export class UIManager {
     this.elements.btnPause?.addEventListener('click', this.handlePauseClick);
     this.elements.btnReset?.addEventListener('click', this.handleResetClick);
     this.elements.btnSymmetry?.addEventListener('click', this.handleSymmetryClick);
+    this.elements.btnMute?.addEventListener('click', this.handleMuteClick);
+    this.elements.sliderMusic?.addEventListener('input', this.handleMusicInput);
+    this.elements.sliderSfx?.addEventListener('input', this.handleSfxInput);
     this.elements.btnShimmer?.addEventListener('click', this.handleLightClick);
     this.elements.btnInfo?.addEventListener('click', this.handleInfoClick);
     this.elements.btnResume?.addEventListener('click', this.handlePauseClick);
     this.elements.btnPauseRestart?.addEventListener('click', this.handleResetClick);
     this.elements.btnPauseRestartAll?.addEventListener('click', this.handleRestartAllClick);
+  }
+
+  /**
+   * Sync audio mute button, volume sliders, and status indicator cleanly.
+   * @param {{ muted: boolean, musicVolume: number, sfxVolume: number, status: string }} audio
+   */
+  setAudioState(audio) {
+    const sig = `${audio.muted}:${Math.round(audio.musicVolume * 100)}:${Math.round(audio.sfxVolume * 100)}:${audio.status}`;
+    if (sig === this.lastAudioSig) return;
+    this.lastAudioSig = sig;
+
+    if (this.elements.btnMute) {
+      this.elements.btnMute.textContent = audio.muted ? 'Muted' : 'Sound';
+      this.elements.btnMute.setAttribute('aria-pressed', String(!audio.muted));
+    }
+    if (this.elements.sliderMusic) {
+      this.elements.sliderMusic.value = String(audio.musicVolume);
+    }
+    if (this.elements.sliderSfx) {
+      this.elements.sliderSfx.value = String(audio.sfxVolume);
+    }
+    if (this.elements.infoAudio) {
+      this.elements.infoAudio.textContent = audio.status;
+    }
   }
 
   /**
@@ -703,6 +751,9 @@ export class UIManager {
     this.elements.btnPause?.removeEventListener('click', this.handlePauseClick);
     this.elements.btnReset?.removeEventListener('click', this.handleResetClick);
     this.elements.btnSymmetry?.removeEventListener('click', this.handleSymmetryClick);
+    this.elements.btnMute?.removeEventListener('click', this.handleMuteClick);
+    this.elements.sliderMusic?.removeEventListener('input', this.handleMusicInput);
+    this.elements.sliderSfx?.removeEventListener('input', this.handleSfxInput);
     this.elements.btnShimmer?.removeEventListener('click', this.handleLightClick);
     this.elements.btnInfo?.removeEventListener('click', this.handleInfoClick);
     this.elements.btnResume?.removeEventListener('click', this.handlePauseClick);

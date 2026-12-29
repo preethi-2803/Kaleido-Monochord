@@ -791,6 +791,28 @@ body {
   line-height: 1.5;
 }
 
+.audio-sliders {
+  margin-top: 0.45rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.audio-slider-row {
+  display: grid;
+  grid-template-columns: 3.1rem 1fr;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.7rem;
+  color: var(--text-secondary);
+}
+
+.audio-slider-row input[type="range"] {
+  width: 100%;
+  accent-color: var(--accent-amber);
+  cursor: pointer;
+}
+
 /* Footer: target ratio chips + live status pill */
 .hud-footer {
   display: flex;

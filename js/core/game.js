@@ -12,6 +12,7 @@ import { UIManager } from '../ui/ui.js';
 import { RoseWindowRenderer } from '../render/roseWindow.js';
 import { SceneRenderer } from '../render/sceneRenderer.js';
 import { PuzzleEngine, evaluateLevelOutcome } from './puzzle.js';
+import { AudioManager } from '../audio/audio.js';
 
 /**
  * Valid high-level application modes.
@@ -63,6 +64,8 @@ export class KaleidoGame {
     /** @type {string | null} */
     this.draggedStringId = null;
     this.lastStatusText = '';
+    this.lastCollisionSeen = 0;
+    this.lastHazardSeen = 0;
 
     this.reducedMotionMedia =
       typeof window !== 'undefined' && typeof window.matchMedia === 'function'
@@ -72,6 +75,7 @@ export class KaleidoGame {
 
     // Core subsystems
     this.assets = new AssetManager();
+    this.audio = new AudioManager();
     this.physics = new PhysicsWorld();
     this.puzzle = new PuzzleEngine();
     this.roseRenderer = new RoseWindowRenderer(this.assets);
@@ -85,17 +89,20 @@ export class KaleidoGame {
       getBounds: () => this.physics.bounds,
     });
     this.ui = new UIManager({
-      onToggleLight: () => this.toggleLight(),
-      onToggleInfo: () => this.toggleInfo(),
-      onTogglePause: () => this.togglePause(),
-      onOpenLevels: () => this.openLevelSelect(),
-      onCloseLevels: () => this.closeLevelSelect(),
-      onSelectLevel: (idx) => this.selectLevel(idx),
-      onFlipTide: () => this.flipTide(),
-      onCycleSymmetry: () => this.cycleSymmetry(),
-      onReset: () => this.resetScene(),
-      onRestartAll: () => this.restartCampaign(),
-      onNextPuzzle: () => this.advancePuzzle(),
+      onToggleLight: () => { this.audio.unlock(); this.audio.playButtonClick(); this.toggleLight(); },
+      onToggleInfo: () => { this.audio.unlock(); this.audio.playButtonClick(); this.toggleInfo(); },
+      onToggleMute: () => this.toggleMute(),
+      onMusicVolume: (val) => { this.audio.unlock(); this.audio.setMusicVolume(val); this.syncAudioUi(); },
+      onSfxVolume: (val) => { this.audio.unlock(); this.audio.setSfxVolume(val); this.syncAudioUi(); },
+      onTogglePause: () => { this.audio.unlock(); this.audio.playButtonClick(); this.togglePause(); },
+      onOpenLevels: () => { this.audio.unlock(); this.audio.playButtonClick(); this.openLevelSelect(); },
+      onCloseLevels: () => { this.audio.unlock(); this.audio.playButtonClick(); this.closeLevelSelect(); },
+      onSelectLevel: (idx) => { this.audio.unlock(); this.audio.playButtonClick(); this.selectLevel(idx); },
+      onFlipTide: () => { this.audio.unlock(); this.flipTide(); },
+      onCycleSymmetry: () => { this.audio.unlock(); this.audio.playButtonClick(); this.cycleSymmetry(); },
+      onReset: () => { this.audio.unlock(); this.audio.playButtonClick(); this.resetScene(); },
+      onRestartAll: () => { this.audio.unlock(); this.audio.playButtonClick(); this.restartCampaign(); },
+      onNextPuzzle: () => { this.audio.unlock(); this.audio.playButtonClick(); this.advancePuzzle(); },
     });
 
     this.handleMotionChange = (event) => {
@@ -162,9 +169,13 @@ export class KaleidoGame {
    * @param {string} action
    */
   handleAction(action) {
+    this.audio.unlock();
     switch (action) {
       case 'toggleInfo':
         this.toggleInfo();
+        break;
+      case 'toggleMute':
+        this.toggleMute();
         break;
       case 'togglePause':
         if (this.levelSelectOpen) {
@@ -198,7 +209,10 @@ export class KaleidoGame {
         }
         break;
       case 'pluckActive':
-        if (!this.isInputBlocked()) this.physics.pluckNearestToSelectedShard();
+        if (!this.isInputBlocked()) {
+          const struck = this.physics.pluckNearestToSelectedShard();
+          if (struck) this.audio.playStringPluck(struck.ratio, struck.divisionPoint, 0.9, 'whole');
+        }
         break;
       case 'nextPuzzle':
         if (this.levelSelectOpen) break;
@@ -219,7 +233,8 @@ export class KaleidoGame {
       case 'pluck6': {
         if (!this.isInputBlocked()) {
           const index = Number(action.slice(-1)) - 1;
-          this.physics.pluckString(index, 0.92, 0);
+          const struck = this.physics.pluckString(index, 0.92, 0);
+          if (struck) this.audio.playStringPluck(struck.ratio, struck.divisionPoint, 0.92, 'whole');
         }
         break;
       }
@@ -237,11 +252,13 @@ export class KaleidoGame {
   }
 
   handlePointerDown(pointer) {
+    this.audio.unlock();
     if (this.isInputBlocked() || !pointer.primaryDown) return;
 
     // 1. Grab the outer-rim axis rotation handle first if clicked
     if (this.physics.hitTestAxisHandle(pointer.xRatio, pointer.yRatio)) {
       this.physics.axisHandleDragging = true;
+      this.audio.playShardGrab();
       this.updateCursor(pointer);
       return;
     }
@@ -257,6 +274,7 @@ export class KaleidoGame {
         pointer.xRatio + this.dragOffsetX,
         pointer.yRatio + this.dragOffsetY
       );
+      this.audio.playShardGrab();
       this.updateCursor(pointer);
       this.syncUiLabels();
       return;
@@ -267,8 +285,13 @@ export class KaleidoGame {
       this.draggedStringId = hitString.id;
       const { xHalfRatio } = getChordHalfSpan(hitString.yRatio);
       const normX = xHalfRatio > 0 ? clamp(pointer.xRatio / xHalfRatio, -0.92, 0.92) : 0;
-      hitString.dragPosT = (normX + 1) * 0.5;
+      const pluckT = (normX + 1) * 0.5;
+      hitString.dragPosT = pluckT;
       this.physics.pluckString(hitString.id, 0.85, normX);
+      const seg = hitString.divisionPoint !== null
+        ? (pluckT < hitString.divisionPoint ? 'left' : 'right')
+        : 'whole';
+      this.audio.playStringPluck(hitString.ratio, hitString.divisionPoint, 0.85, seg);
       hitString.dragOffsetY = clamp(
         pointer.yRatio - hitString.yRatio,
         -INTERACTION_CONFIG.stringMaxAmplitudeRatio,
@@ -350,6 +373,7 @@ export class KaleidoGame {
     if (this.draggedShardIndex !== -1) {
       this.physics.endShardDrag(this.draggedShardIndex);
       this.draggedShardIndex = -1;
+      this.audio.playShardDrop();
     }
 
     if (this.draggedStringId) {
@@ -416,6 +440,21 @@ export class KaleidoGame {
     this.syncUiLabels();
   }
 
+  toggleMute() {
+    this.audio.unlock();
+    this.audio.toggleMute();
+    this.syncAudioUi();
+  }
+
+  syncAudioUi() {
+    this.ui.setAudioState({
+      muted: this.audio.muted,
+      musicVolume: this.audio.musicVolume,
+      sfxVolume: this.audio.sfxVolume,
+      status: this.audio.getStatus(),
+    });
+  }
+
   toggleInfo() {
     this.infoOpen = !this.infoOpen;
     this.ui.setInfoOpen(this.infoOpen);
@@ -427,7 +466,8 @@ export class KaleidoGame {
   }
 
   flipTide() {
-    this.physics.flipTide();
+    const next = this.physics.flipTide();
+    this.audio.playTideFlip(next);
     this.syncUiLabels();
   }
 
@@ -557,6 +597,8 @@ export class KaleidoGame {
     const progressPct = Math.round(this.computeProgressRatio() * 100);
     this.ui.setLightEnabled(this.lightEnabled);
     this.ui.setInfoOpen(this.infoOpen);
+    this.syncAudioUi();
+    this.audio.setDucked(this.paused || this.levelSelectOpen);
     this.ui.setLevelSelectOpen(
       this.levelSelectOpen,
       this.puzzle.getLevelSummaryList(),
@@ -696,7 +738,27 @@ export class KaleidoGame {
       symmetryOrder: this.physics.symmetryOrder,
     });
 
+    // Play rate-limited sound effects for shard movement & collisions
+    const movingShard = this.physics.getSelectedShard();
+    if (movingShard?.isMoving) {
+      this.audio.playShardSlide(clamp(movingShard.speed / INTERACTION_CONFIG.shardMaxSpeed, 0, 1));
+    }
+    if (this.physics.hazardHitCount > this.lastHazardSeen) {
+      this.lastHazardSeen = this.physics.hazardHitCount;
+      this.audio.playHazardHit();
+    } else if (this.physics.collisionCount > this.lastCollisionSeen) {
+      const latest = this.physics.recentCollisions[this.physics.recentCollisions.length - 1];
+      this.lastCollisionSeen = this.physics.collisionCount;
+      if (latest?.kind === 'boundary') {
+        this.audio.playRimBump(latest.impactSpeed);
+      } else if (latest?.kind === 'string') {
+        const s = this.physics.strings.find((st) => st.id === latest.stringId);
+        if (s) this.audio.playStringPluck(s.ratio, s.divisionPoint, clamp(latest.impactSpeed, 0.3, 0.9), 'whole');
+      }
+    }
+
     if (puzzleEvents.axisJustAligned) {
+      this.audio.playAxisAlign();
       this.physics.ripples.push({
         kind: 'ratio',
         xRatio: 0,
@@ -710,6 +772,7 @@ export class KaleidoGame {
       });
     }
     for (const { target, isPerfect } of puzzleEvents.lockedTargets) {
+      this.audio.playRatioLock(isPerfect);
       const str = this.physics.strings.find((s) => s.id === target.stringId);
       if (str) {
         const { xHalfRatio } = getChordHalfSpan(str.yRatio);
@@ -779,11 +842,13 @@ export class KaleidoGame {
       if (nextOutcome === 'timeout' || nextOutcome === 'shattered') {
         this.timedOut = nextOutcome === 'timeout';
         this.mode = GAME_MODES.FAILURE;
+        this.audio.playFailure();
         this.handlePointerUp();
         this.physics.setKeyboardMoveVector(0, 0);
         this.physics.setAxisRotateInput(0);
       } else {
         this.mode = GAME_MODES.VICTORY;
+        this.audio.playVictory(nextOutcome === 'grand_victory');
       }
       this.syncUiLabels();
     }
@@ -913,6 +978,7 @@ export class KaleidoGame {
     this.reducedMotionMedia?.removeEventListener?.('change', this.handleMotionChange);
     this.input.destroy();
     this.ui.destroy();
+    this.audio.destroy();
     this.roseRenderer.destroy();
     this.assets.destroy();
   }

@@ -190,6 +190,7 @@ export const AXIS_CONFIG = Object.freeze({
 export const KEY_BINDINGS = Object.freeze({
   toggleInfo: Object.freeze(['KeyH', 'KeyI']),
   toggleLight: Object.freeze(['KeyL']),
+  toggleMute: Object.freeze(['KeyV']),
   flipTide: Object.freeze(['KeyT']),
   cycleSymmetry: Object.freeze(['KeyM']),
   cycleShardNext: Object.freeze(['KeyE', 'Tab']),
