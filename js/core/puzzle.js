@@ -26,9 +26,12 @@ export const PUZZLE_CONFIG = Object.freeze({
 export const PUZZLE_LEVELS = Object.freeze([
   Object.freeze({
     id: 'lvl-1',
-    name: 'Octave Balance',
-    description: 'Align the rose axis to 0° and divide string 3 at 1:1.',
-    initialAxisOffsetDeg: 18,
+    name: 'Calm Symmetry',
+    description: 'Move a shard onto String 3 at 1:1 and level the rose axis.',
+    roseLayout: 'calm',
+    tideScale: 0.22,
+    guided: true,
+    initialAxisOffsetDeg: 10,
     targetAxisAngleDeg: 0,
     targets: Object.freeze([
       Object.freeze({ id: 't1-1', stringId: 'str-3', stringKey: '3', targetP: 1 / 2, segRatio: '1:1', interval: 'Octave', pitchRatio: '2:1' }),
@@ -38,6 +41,9 @@ export const PUZZLE_LEVELS = Object.freeze([
     id: 'lvl-2',
     name: 'Pythagorean Fifth',
     description: 'Correct the -22° axis and balance opposite fifths.',
+    roseLayout: 'simple',
+    tideScale: 0.48,
+    guided: false,
     initialAxisOffsetDeg: -22,
     targetAxisAngleDeg: 0,
     targets: Object.freeze([
@@ -49,6 +55,9 @@ export const PUZZLE_LEVELS = Object.freeze([
     id: 'lvl-3',
     name: 'Cathedral Triad',
     description: 'Align the +27° axis and form a Fourth, Major 3rd, and Octave.',
+    roseLayout: 'ornate',
+    tideScale: 0.72,
+    guided: false,
     initialAxisOffsetDeg: 27,
     targetAxisAngleDeg: 0,
     targets: Object.freeze([
@@ -61,6 +70,9 @@ export const PUZZLE_LEVELS = Object.freeze([
     id: 'lvl-4',
     name: 'Rose Harmonics',
     description: 'Level the -31° axis and tune Major 6th, Fourth, and Minor 3rd.',
+    roseLayout: 'ornate',
+    tideScale: 0.88,
+    guided: false,
     initialAxisOffsetDeg: -31,
     targetAxisAngleDeg: 0,
     targets: Object.freeze([
@@ -73,6 +85,9 @@ export const PUZZLE_LEVELS = Object.freeze([
     id: 'lvl-5',
     name: 'Grand Symmetry',
     description: 'Bring the +24° axis home and lock all three harmonic ratios.',
+    roseLayout: 'ornate',
+    tideScale: 1.0,
+    guided: false,
     initialAxisOffsetDeg: 24,
     targetAxisAngleDeg: 0,
     targets: Object.freeze([
@@ -208,6 +223,101 @@ export class PuzzleEngine {
   getInitialAxisAngleRad() {
     const deg = this.getCurrentLevel().initialAxisOffsetDeg ?? 0;
     return (deg * Math.PI) / 180;
+  }
+
+  /**
+   * Rose-window visual layout preset for the current level ('calm', 'simple', or 'ornate').
+   * @returns {'calm' | 'simple' | 'ornate'}
+   */
+  getRoseLayout() {
+    return this.getCurrentLevel().roseLayout ?? 'ornate';
+  }
+
+  /**
+   * Tide current intensity multiplier for the current level (calm on Level 1).
+   * @returns {number}
+   */
+  getTideScale() {
+    return this.getCurrentLevel().tideScale ?? 1.0;
+  }
+
+  /**
+   * Produce step-by-step guided coaching text & cue target for Level 1 (or concise goal otherwise).
+   * @returns {{
+   *   step: number,
+   *   totalSteps: number,
+   *   text: string,
+   *   cueTargetId: string | null,
+   *   highlightAxisKnob: boolean,
+   * }}
+   */
+  getGuidedHint() {
+    const level = this.getCurrentLevel();
+    if (this.levelSolved) {
+      return {
+        step: 3,
+        totalSteps: 3,
+        text: this.allComplete
+          ? 'Grand Harmony achieved — click Replay to play again.'
+          : `${level.name} complete! Press Enter or click Next.`,
+        cueTargetId: null,
+        highlightAxisKnob: false,
+      };
+    }
+
+    if (!level.guided) {
+      const remaining = this.targets.filter((t) => !t.locked).length;
+      return {
+        step: 0,
+        totalSteps: 0,
+        text: remaining > 0
+          ? level.description
+          : 'All ratios locked — align the rose axis to 0°.',
+        cueTargetId: this.targets.find((t) => !t.locked)?.id ?? null,
+        highlightAxisKnob: !this.axisChallenge.isAligned && remaining === 0,
+      };
+    }
+
+    // Guided 3-step onboarding flow for Level 1: Calm Symmetry
+    const first = this.targets[0];
+    if (first && !first.locked) {
+      if (!first.evaluation.hasDivider) {
+        return {
+          step: 1,
+          totalSteps: 3,
+          text: `Step 1/3 · Drag Amber Prism or press S/Down onto String ${first.stringKey}`,
+          cueTargetId: first.id,
+          highlightAxisKnob: false,
+        };
+      }
+      return {
+        step: 2,
+        totalSteps: 3,
+        text: first.evaluation.isAligned
+          ? `Step 2/3 · Hold steady to lock ${first.segRatio} (${first.interval})…`
+          : `Step 2/3 · Slide along String ${first.stringKey} to the glowing ${first.segRatio} center notch`,
+        cueTargetId: first.id,
+        highlightAxisKnob: false,
+      };
+    }
+
+    if (!this.axisChallenge.isAligned) {
+      return {
+        step: 3,
+        totalSteps: 3,
+        text: 'Step 3/3 · Press Z (or drag top rim knob) to align the axis to 0°',
+        cueTargetId: null,
+        highlightAxisKnob: true,
+      };
+    }
+
+    return {
+      step: 3,
+      totalSteps: 3,
+      text: 'Hold calm symmetry to complete Level 1…',
+      cueTargetId: null,
+      highlightAxisKnob: false,
+    };
   }
 
   getCurrentLevel() {

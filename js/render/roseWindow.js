@@ -19,16 +19,30 @@ export class RoseWindowRenderer {
     this.cacheWidth = 0;
     this.cacheHeight = 0;
     this.cacheDpr = 1;
+    /** @type {'calm' | 'simple' | 'ornate'} */
+    this.layout = 'ornate';
   }
 
   /**
-   * Rebuild the cached rose window artwork when viewport size or DPR changes.
+   * Set the rose window visual complexity preset ('calm', 'simple', or 'ornate').
+   * @param {'calm' | 'simple' | 'ornate'} layout
+   */
+  setLayout(layout) {
+    if (this.layout === layout) return;
+    this.layout = layout;
+    this.cacheWidth = 0; // Trigger clean rebake on next render
+  }
+
+  /**
+   * Rebuild the cached rose window artwork when viewport size, DPR, or layout changes.
    * @param {import('../physics/physics.js').RoseBounds} bounds
    * @param {number} dpr
+   * @param {'calm' | 'simple' | 'ornate'} [layout]
    */
-  bake(bounds, dpr) {
+  bake(bounds, dpr, layout = this.layout) {
     if (!this.cacheCanvas) return;
 
+    this.layout = layout;
     this.cacheWidth = bounds.width;
     this.cacheHeight = bounds.height;
     this.cacheDpr = dpr;
@@ -44,14 +58,70 @@ export class RoseWindowRenderer {
 
     this.drawBackdrop(ctx, bounds);
     this.drawStoneFrame(ctx, bounds);
-    this.drawOuterBorderRing(ctx, bounds);
-    this.drawPetalRing(ctx, bounds);
-    this.drawMedallionRing(ctx, bounds);
-    this.drawInnerRosette(ctx, bounds);
-    this.drawDecorativeMonochordGuides(ctx, bounds);
-    this.drawCentralOculus(ctx, bounds);
+
+    if (layout === 'calm') {
+      // Minimal serene 6-petal stained glass layout for Level 1: Calm Symmetry
+      this.drawSimpleBorderRing(ctx, bounds, 12);
+      this.drawPetalRing(ctx, bounds, 6);
+      this.drawDecorativeMonochordGuides(ctx, bounds);
+      this.drawCentralOculus(ctx, bounds);
+    } else if (layout === 'simple') {
+      // Balanced intermediate layout for Level 2: Pythagorean Fifth
+      this.drawSimpleBorderRing(ctx, bounds, 18);
+      this.drawPetalRing(ctx, bounds, 8);
+      this.drawMedallionRing(ctx, bounds);
+      this.drawDecorativeMonochordGuides(ctx, bounds);
+      this.drawCentralOculus(ctx, bounds);
+    } else {
+      // Full intricate 12-petal Gothic cathedral rose window
+      this.drawOuterBorderRing(ctx, bounds);
+      this.drawPetalRing(ctx, bounds, ROSE_GEOMETRY.petals);
+      this.drawMedallionRing(ctx, bounds);
+      this.drawInnerRosette(ctx, bounds);
+      this.drawDecorativeMonochordGuides(ctx, bounds);
+      this.drawCentralOculus(ctx, bounds);
+    }
+
     this.drawGlassTextureOverlay(ctx, bounds);
     this.drawLeadRimFinish(ctx, bounds);
+  }
+
+  /**
+   * Simpler serene border ring with softer sapphire/teal/amber alternation.
+   * @param {CanvasRenderingContext2D} ctx
+   * @param {import('../physics/physics.js').RoseBounds} bounds
+   * @param {number} count
+   */
+  drawSimpleBorderRing(ctx, bounds, count) {
+    const { centerX, centerY, radius } = bounds;
+    const step = TWO_PI / count;
+    const rOuter = radius * ROSE_GEOMETRY.outerBorderOuterRatio;
+    const rInner = radius * ROSE_GEOMETRY.outerBorderInnerRatio;
+    const leadWidth = Math.max(1.4, radius * 0.0085);
+    const calmPalette = ['sapphire', 'teal', 'emerald'];
+
+    for (let i = 0; i < count; i += 1) {
+      const a0 = i * step - Math.PI / 2;
+      const a1 = a0 + step;
+      const aMid = (a0 + a1) * 0.5;
+      const tone = THEME.glass[calmPalette[i % calmPalette.length]];
+
+      const gx = centerX + Math.cos(aMid) * ((rOuter + rInner) * 0.5);
+      const gy = centerY + Math.sin(aMid) * ((rOuter + rInner) * 0.5);
+      const grad = ctx.createRadialGradient(gx, gy, radius * 0.01, gx, gy, (rOuter - rInner) * 1.25);
+      grad.addColorStop(0, tone.mid);
+      grad.addColorStop(1, tone.deep);
+
+      ctx.beginPath();
+      ctx.arc(centerX, centerY, rOuter, a0, a1);
+      ctx.arc(centerX, centerY, rInner, a1, a0, true);
+      ctx.closePath();
+      ctx.fillStyle = grad;
+      ctx.fill();
+      ctx.lineWidth = leadWidth;
+      ctx.strokeStyle = THEME.leadCame;
+      ctx.stroke();
+    }
   }
 
   /**
@@ -260,13 +330,14 @@ export class RoseWindowRenderer {
   }
 
   /**
-   * Primary ring of 12 Gothic pointed trefoil petals.
+   * Primary ring of pointed Gothic trefoil petals (supports configurable calm/simple/ornate count).
    * @param {CanvasRenderingContext2D} ctx
    * @param {import('../physics/physics.js').RoseBounds} bounds
+   * @param {number} [petalCount]
    */
-  drawPetalRing(ctx, bounds) {
+  drawPetalRing(ctx, bounds, petalCount = ROSE_GEOMETRY.petals) {
     const { centerX, centerY, radius } = bounds;
-    const count = ROSE_GEOMETRY.petals;
+    const count = petalCount;
     const step = TWO_PI / count;
     const rOuter = radius * ROSE_GEOMETRY.petalOuterRatio;
     const rInner = radius * ROSE_GEOMETRY.petalInnerRatio;
@@ -291,8 +362,10 @@ export class RoseWindowRenderer {
       ctx.translate(centerX, centerY);
       ctx.rotate(aMid);
 
-      const halfWidthBase = Math.sin(step * 0.42) * rInner * 0.92;
-      const halfWidthBelly = Math.sin(step * 0.45) * rOuter * 0.84;
+      const halfAngleBase = Math.min(0.28, step * 0.42);
+      const halfAngleBelly = Math.min(0.30, step * 0.45);
+      const halfWidthBase = Math.sin(halfAngleBase) * rInner * 0.92;
+      const halfWidthBelly = Math.sin(halfAngleBelly) * rOuter * 0.84;
       const yMid = (rInner + rOuter) * 0.52;
 
       // Pointed Gothic lancet petal silhouette

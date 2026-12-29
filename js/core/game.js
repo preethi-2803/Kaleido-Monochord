@@ -98,10 +98,16 @@ export class KaleidoGame {
    * Load assets, initialize scene bounds, and enter Active mode.
    * @returns {Promise<void>}
    */
+  applyLevelEnvironment() {
+    this.physics.setAxisAngle(this.puzzle.getInitialAxisAngleRad());
+    this.physics.setTideScale(this.puzzle.getTideScale());
+    this.roseRenderer.bake(this.physics.bounds, this.dpr, this.puzzle.getRoseLayout());
+  }
+
   async init() {
     await this.assets.load();
     this.resize();
-    this.physics.setAxisAngle(this.puzzle.getInitialAxisAngleRad());
+    this.applyLevelEnvironment();
     this.mode = GAME_MODES.ACTIVE;
     this.syncUiLabels();
     this.startLoop();
@@ -412,8 +418,7 @@ export class KaleidoGame {
     } else {
       this.puzzle.resetCurrentLevel();
     }
-    this.physics.setAxisAngle(this.puzzle.getInitialAxisAngleRad());
-    this.roseRenderer.bake(this.physics.bounds, this.dpr);
+    this.applyLevelEnvironment();
     this.syncUiLabels();
   }
 
@@ -426,8 +431,7 @@ export class KaleidoGame {
     this.input.resetPointer();
     this.physics.reset();
     this.puzzle.restartAll();
-    this.physics.setAxisAngle(this.puzzle.getInitialAxisAngleRad());
-    this.roseRenderer.bake(this.physics.bounds, this.dpr);
+    this.applyLevelEnvironment();
     this.syncUiLabels();
   }
 
@@ -444,7 +448,7 @@ export class KaleidoGame {
       this.puzzle.nextLevel();
       this.physics.resetEntities();
     }
-    this.physics.setAxisAngle(this.puzzle.getInitialAxisAngleRad());
+    this.applyLevelEnvironment();
     this.syncUiLabels();
   }
 
@@ -486,6 +490,7 @@ export class KaleidoGame {
       solved: this.puzzle.levelSolved,
       allComplete: this.puzzle.allComplete,
     });
+    this.ui.setGuideHint(this.puzzle.getGuidedHint().text);
     const shardName = selected ? selected.name : 'None';
     const nextStatus = this.paused
       ? 'Paused · Press P or Resume'
@@ -669,6 +674,7 @@ export class KaleidoGame {
     }
 
     this.ui.setTideState(this.physics.tideState, this.physics.tideStrength);
+    this.ui.setGuideHint(this.puzzle.getGuidedHint().text);
 
     const tidePct = Math.round(Math.abs(this.physics.tideStrength) * 100);
     const tideLabel = this.physics.tideState === 'flood'

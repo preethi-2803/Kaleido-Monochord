@@ -56,8 +56,9 @@ export class UIManager {
       puzzleProgressText: document.getElementById('puzzle-progress-text'),
       puzzleScore: document.getElementById('puzzle-score'),
 
-      // Bottom target ratio chips
+      // Bottom target ratio chips & guided hint pill
       targetChips: document.getElementById('target-chips'),
+      guidePill: document.getElementById('guide-pill'),
 
       // Pause overlay modal
       pauseOverlay: document.getElementById('pause-overlay'),
@@ -114,6 +115,8 @@ export class UIManager {
     this.lastTideSig = '';
     /** @type {string} */
     this.lastPauseSig = '';
+    /** @type {string} */
+    this.lastGuideText = '';
 
     this.handleNextClick = () => this.onNextPuzzle();
     this.handleTideClick = () => this.onFlipTide();
@@ -321,6 +324,17 @@ export class UIManager {
     if (this.elements.btnInfo) {
       this.elements.btnInfo.setAttribute('aria-expanded', String(open));
     }
+  }
+
+  /**
+   * Update the concise guided step / level hint banner cleanly when text changes.
+   * @param {string} text
+   */
+  setGuideHint(text) {
+    if (!this.elements.guidePill || text === this.lastGuideText) return;
+    this.lastGuideText = text;
+    this.elements.guidePill.textContent = text;
+    this.elements.guidePill.hidden = !text;
   }
 
   /**

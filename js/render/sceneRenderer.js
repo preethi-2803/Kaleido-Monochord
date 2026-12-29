@@ -39,6 +39,7 @@ export class SceneRenderer {
     this.drawMonochordStrings(ctx, physics, options.reducedMotion);
     if (options.puzzle) {
       this.drawPuzzleTargets(ctx, physics, options.puzzle);
+      this.drawGuidedCue(ctx, physics, options.puzzle);
     }
     this.drawCollisionRipples(ctx, physics);
     this.drawShardTrails(ctx, physics);
@@ -451,6 +452,72 @@ export class SceneRenderer {
     ctx.beginPath();
     ctx.arc(centerX, centerY, guideR, 0, TWO_PI);
     ctx.stroke();
+    ctx.restore();
+  }
+
+  /**
+   * Draw a gentle guided path arrow from the selected shard to the active target
+   * beacon during onboarding (Level 1: Calm Symmetry).
+   * @param {CanvasRenderingContext2D} ctx
+   * @param {import('../physics/physics.js').PhysicsWorld} physics
+   * @param {import('../core/puzzle.js').PuzzleEngine} puzzle
+   */
+  drawGuidedCue(ctx, physics, puzzle) {
+    const hint = puzzle.getGuidedHint();
+    if (!hint.cueTargetId || !puzzle.getCurrentLevel().guided) return;
+
+    const target = puzzle.targets.find((t) => t.id === hint.cueTargetId);
+    const shard = physics.getSelectedShard();
+    if (!target || !shard || target.locked) return;
+
+    const str = physics.strings.find((s) => s.id === target.stringId);
+    if (!str) return;
+
+    const { bounds } = physics;
+    const { xHalfRatio } = getChordHalfSpan(str.yRatio);
+    const targetX = -xHalfRatio + target.targetP * (2 * xHalfRatio);
+    const targetY = str.yRatio;
+
+    const dist = Math.hypot(targetX - shard.xRatio, targetY - shard.yRatio);
+    if (dist < 0.05) return;
+
+    const from = normalizedToCanvas(shard.xRatio, shard.yRatio, bounds);
+    const to = normalizedToCanvas(targetX, targetY, bounds);
+    const dx = to.x - from.x;
+    const dy = to.y - from.y;
+    const len = Math.hypot(dx, dy);
+    if (len < 24) return;
+
+    const ux = dx / len;
+    const uy = dy / len;
+    const startX = from.x + ux * (shard.sizeRatio * bounds.radius * 1.45);
+    const startY = from.y + uy * (shard.sizeRatio * bounds.radius * 1.45);
+    const endX = to.x - ux * Math.max(16, bounds.radius * 0.068);
+    const endY = to.y - uy * Math.max(16, bounds.radius * 0.068);
+
+    ctx.save();
+    ctx.setLineDash([5, 6]);
+    ctx.strokeStyle = 'rgba(255, 226, 148, 0.52)';
+    ctx.lineWidth = Math.max(1.3, bounds.radius * 0.0046);
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(startX, startY);
+    ctx.lineTo(endX, endY);
+    ctx.stroke();
+
+    // Small arrowhead pointing toward the guided target
+    ctx.setLineDash([]);
+    const head = Math.max(6, bounds.radius * 0.022);
+    const angle = Math.atan2(uy, ux);
+    ctx.translate(endX, endY);
+    ctx.rotate(angle);
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(-head, -head * 0.52);
+    ctx.lineTo(-head, head * 0.52);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(255, 226, 148, 0.72)';
+    ctx.fill();
     ctx.restore();
   }
 

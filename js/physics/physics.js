@@ -637,6 +637,8 @@ export class PhysicsWorld {
     /** @type {number} */
     this.tidePhase = Math.PI * 0.32; // Begin clearly inside rising Flood tide
     /** @type {number} */
+    this.tideScale = 1.0; // Per-level intensity multiplier (calmer on Level 1)
+    /** @type {number} */
     this.tideStrength = 0; // -1 (full Ebb) .. +1 (full Flood)
     /** @type {number} */
     this.tideDirection = 1; // -1 ebb, 0 slack, +1 flood
@@ -682,7 +684,7 @@ export class PhysicsWorld {
       this.tidePhase = (this.tidePhase + (TWO_PI / TIDE_CONFIG.periodSeconds) * dt) % TWO_PI;
     }
 
-    const strength = Math.sin(this.tidePhase);
+    const strength = Math.sin(this.tidePhase) * this.tideScale;
     this.tideStrength = strength;
 
     if (strength > TIDE_CONFIG.slackThreshold) {
@@ -729,6 +731,15 @@ export class PhysicsWorld {
     if (state === 'flood') this.tidePhase = Math.PI * 0.5;
     else if (state === 'ebb') this.tidePhase = Math.PI * 1.5;
     else this.tidePhase = 0;
+    this.updateTideState(0);
+  }
+
+  /**
+   * Scale tide intensity cleanly per puzzle level (e.g. calm 0.22 on Level 1).
+   * @param {number} scale
+   */
+  setTideScale(scale) {
+    this.tideScale = clamp(scale, 0, 1.5);
     this.updateTideState(0);
   }
 

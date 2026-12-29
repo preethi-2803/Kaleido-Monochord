@@ -483,6 +483,24 @@ body {
   background: rgba(44, 20, 20, 0.84);
 }
 
+.guide-pill {
+  pointer-events: auto;
+  padding: 0.3rem 0.78rem;
+  border-radius: 999px;
+  font-size: 0.73rem;
+  letter-spacing: 0.02em;
+  color: #ffeec4;
+  background: rgba(26, 22, 14, 0.82);
+  border: 1px solid rgba(232, 184, 92, 0.44);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  text-align: center;
+}
+
+.guide-pill[hidden] {
+  display: none;
+}
+
 .status-pill {
   pointer-events: auto;
   display: inline-flex;
