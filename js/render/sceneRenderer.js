@@ -1,20 +1,22 @@
 /**
  * Foreground game scene renderer for Kaleido Monochord.
- * Draws geometric symmetry guides, interactive monochord strings with brass
- * bridges, movable stained-glass shards with N-fold kaleidoscopic reflections,
- * motion trails, drag tethers, string collision ripples, and rim impact arcs.
+ * Draws geometric symmetry guides, realistic multi-harmonic vibrating monochord
+ * strings (with divided segments, motion-blur envelopes, bridge nodes, harmonic
+ * ratio ticks, and exact-ratio lock badges), movable stained-glass shards with
+ * N-fold kaleidoscopic reflections, motion trails, and collision ripples.
  */
 
-import { INTERACTION_CONFIG, ROSE_GEOMETRY, THEME } from '../config.js';
+import { HARMONIC_DIVISIONS, INTERACTION_CONFIG, ROSE_GEOMETRY, THEME } from '../config.js';
 import {
   clamp,
   getChordHalfSpan,
   getShardSymmetryCopies,
   normalizedToCanvas,
+  sampleSegmentDisplacement,
 } from '../physics/physics.js';
 
 const TWO_PI = Math.PI * 2;
-const STRING_SEGMENTS = 36;
+const SEGMENT_SAMPLES = 36;
 
 export class SceneRenderer {
   /**
@@ -35,15 +37,10 @@ export class SceneRenderer {
     this.drawShardTrails(ctx, physics);
     this.drawDragTether(ctx, physics);
     this.drawSymmetryShards(ctx, physics);
+    this.drawRatioBadges(ctx, physics);
     ctx.restore();
   }
 
-  /**
-   * Very soft radial dimming wash inside the rose glass so strings and shards
-   * read crisply without obscuring the stained glass pattern beneath.
-   * @param {CanvasRenderingContext2D} ctx
-   * @param {import('../physics/physics.js').RoseBounds} bounds
-   */
   drawReadabilityScrim(ctx, bounds) {
     const { centerX, centerY, radius } = bounds;
     const scrimR = radius * ROSE_GEOMETRY.outerBorderOuterRatio;
@@ -59,20 +56,11 @@ export class SceneRenderer {
     ctx.fill();
   }
 
-  /**
-   * Crisp geometric symmetry axes and shard boundary ring (pulses on rim collision).
-   * @param {CanvasRenderingContext2D} ctx
-   * @param {import('../physics/physics.js').RoseBounds} bounds
-   * @param {number} symmetryOrder
-   * @param {number} boundaryGlow
-   */
   drawSymmetryGuides(ctx, bounds, symmetryOrder, boundaryGlow) {
     const { centerX, centerY, radius } = bounds;
     const guideR = radius * ROSE_GEOMETRY.shardBoundaryRatio;
 
     ctx.save();
-
-    // Subtle dashed radial axes matching current kaleidoscopic symmetry
     ctx.strokeStyle = THEME.symmetryAxis;
     ctx.lineWidth = Math.max(0.75, radius * 0.0028);
     ctx.setLineDash([4, 6]);
@@ -86,7 +74,6 @@ export class SceneRenderer {
       ctx.stroke();
     }
 
-    // Boundary circle indicating the shard movement arena (brightens softly on impact)
     ctx.setLineDash([]);
     const ringAlpha = 0.22 + clamp(boundaryGlow, 0, 1) * 0.52;
     ctx.strokeStyle = boundaryGlow > 0.05
@@ -96,12 +83,12 @@ export class SceneRenderer {
     ctx.beginPath();
     ctx.arc(centerX, centerY, guideR, 0, TWO_PI);
     ctx.stroke();
-
     ctx.restore();
   }
 
   /**
-   * Render all six horizontal monochord strings, their vibrations, glow, and brass bridges.
+   * Render all six monochord strings with realistic multi-harmonic motion,
+   * ghost envelopes, divided segments, harmonic ratio ticks, and brass bridges.
    * @param {CanvasRenderingContext2D} ctx
    * @param {import('../physics/physics.js').PhysicsWorld} physics
    * @param {boolean} reducedMotion
@@ -116,63 +103,91 @@ export class SceneRenderer {
 
       const xStart = centerX - xHalfRatio * radius;
       const xEnd = centerX + xHalfRatio * radius;
-      const yBase = centerY + str.yRatio * radius;
       const spanPx = xEnd - xStart;
+      const yBase = centerY + str.yRatio * radius;
       const tone = THEME.glass[str.colorKey] ?? THEME.glass.amber;
-
-      const isActive = str.amplitude > 0.0005 || Math.abs(str.dragOffsetY) > 0.0005;
-      const vibOffsetPx = reducedMotion
-        ? 0
-        : str.amplitude * radius * Math.sin(str.phase);
-      const dragPx = str.dragOffsetY * radius;
-
-      const buildStringPath = () => {
-        ctx.beginPath();
-        for (let i = 0; i <= STRING_SEGMENTS; i += 1) {
-          const t = i / STRING_SEGMENTS;
-          const x = xStart + spanPx * t;
-          const envelope = Math.sin(Math.PI * t);
-          const y = yBase + (vibOffsetPx + dragPx) * envelope;
-          if (i === 0) ctx.moveTo(x, y);
-          else ctx.lineTo(x, y);
-        }
-      };
+      const isDivided = str.divisionPoint !== null;
+      const isRatioLocked = Boolean(str.detectedRatio?.isExact);
 
       ctx.save();
 
-      // Resonance glow halo behind vibrating or hovered string
-      if (isActive || str.hovered || str.glow > 0.01) {
-        const glowStrength = Math.max(str.glow, str.hovered ? 0.35 : 0);
-        buildStringPath();
-        ctx.strokeStyle = tone.core;
-        ctx.globalAlpha = 0.25 + glowStrength * 0.45;
-        ctx.lineWidth = Math.max(5, radius * (0.018 + glowStrength * 0.018));
-        ctx.lineCap = 'round';
-        ctx.stroke();
-        ctx.globalAlpha = 1;
+      // Subtle harmonic notch ticks along a divided string so players can aim ratios cleanly
+      if (isDivided) {
+        const tickHalf = Math.max(3.5, radius * 0.018);
+        for (const div of HARMONIC_DIVISIONS) {
+          const tx = xStart + spanPx * div.p;
+          const isMatched = isRatioLocked && Math.abs(str.detectedRatio.targetP - div.p) < 0.001;
+          ctx.beginPath();
+          ctx.moveTo(tx, yBase - (isMatched ? tickHalf * 1.45 : tickHalf));
+          ctx.lineTo(tx, yBase + (isMatched ? tickHalf * 1.45 : tickHalf));
+          ctx.strokeStyle = isMatched
+            ? 'rgba(255, 228, 148, 0.92)'
+            : 'rgba(235, 214, 168, 0.24)';
+          ctx.lineWidth = Math.max(0.8, radius * (isMatched ? 0.006 : 0.0028));
+          ctx.stroke();
+        }
       }
 
-      // Subtle dark backing stroke for crisp contrast over bright stained glass
-      buildStringPath();
-      ctx.strokeStyle = 'rgba(7, 8, 14, 0.78)';
-      ctx.lineWidth = Math.max(3.2, radius * 0.0105);
-      ctx.lineCap = 'round';
-      ctx.stroke();
+      // Draw either two independent vibrating segments or one undivided whole string
+      if (isDivided) {
+        const bridgeX = xStart + spanPx * str.divisionPoint;
+        const leftColor = isRatioLocked ? '#ffe8a8' : tone.core;
+        const rightColor = isRatioLocked ? '#ffd078' : THEME.glass.amber.core;
 
-      // Core metallic/luminous monochord string
-      buildStringPath();
-      ctx.strokeStyle = isActive || str.hovered ? '#fff7e0' : tone.core;
-      ctx.lineWidth = Math.max(1.5, radius * (str.hovered || isActive ? 0.0058 : 0.0044));
-      ctx.stroke();
+        this.drawStringSegment(ctx, xStart, bridgeX, yBase, str.leftSegment, {
+          radius,
+          color: leftColor,
+          hovered: str.hovered,
+          reducedMotion,
+          dragPx: 0,
+          dragLocalT: 0.5,
+          ratioLockFlash: str.ratioLockFlash,
+        });
 
-      // Secondary brass filament sheen when calm
-      if (!isActive && !str.hovered) {
-        ctx.strokeStyle = 'rgba(255, 244, 214, 0.45)';
-        ctx.lineWidth = Math.max(0.7, radius * 0.0018);
+        this.drawStringSegment(ctx, bridgeX, xEnd, yBase, str.rightSegment, {
+          radius,
+          color: rightColor,
+          hovered: str.hovered,
+          reducedMotion,
+          dragPx: 0,
+          dragLocalT: 0.5,
+          ratioLockFlash: str.ratioLockFlash,
+        });
+
+        // Crisp gilded divider node / movable bridge pin on the string
+        const nodeR = Math.max(4, radius * (isRatioLocked ? 0.019 : 0.0155));
+        ctx.save();
+        ctx.translate(bridgeX, yBase);
+        if (isRatioLocked || str.ratioLockFlash > 0.04) {
+          const haloR = nodeR * (2.0 + str.ratioLockFlash * 1.1);
+          const halo = ctx.createRadialGradient(0, 0, nodeR * 0.2, 0, 0, haloR);
+          halo.addColorStop(0, `rgba(255, 232, 152, ${(0.45 + str.ratioLockFlash * 0.45).toFixed(3)})`);
+          halo.addColorStop(1, 'rgba(0, 0, 0, 0)');
+          ctx.fillStyle = halo;
+          ctx.beginPath();
+          ctx.arc(0, 0, haloR, 0, TWO_PI);
+          ctx.fill();
+        }
+        ctx.rotate(Math.PI / 4);
+        ctx.fillStyle = isRatioLocked ? '#fff2c4' : THEME.brass;
+        ctx.fillRect(-nodeR * 0.65, -nodeR * 0.65, nodeR * 1.3, nodeR * 1.3);
+        ctx.lineWidth = Math.max(1.1, radius * 0.004);
+        ctx.strokeStyle = THEME.leadCame;
         ctx.stroke();
+        ctx.restore();
+      } else {
+        this.drawStringSegment(ctx, xStart, xEnd, yBase, str.wholeSegment, {
+          radius,
+          color: tone.core,
+          hovered: str.hovered,
+          reducedMotion,
+          dragPx: str.dragOffsetY * radius,
+          dragLocalT: str.dragPosT,
+          ratioLockFlash: 0,
+        });
       }
 
-      // Brass tuning pegs / bridges anchoring both ends of the string
+      // Fixed brass tuning pegs / bridges at both window rim endpoints
       const pegR = Math.max(3.2, radius * 0.0145);
       for (const px of [xStart, xEnd]) {
         const pegGrad = ctx.createRadialGradient(px - pegR * 0.25, yBase - pegR * 0.25, pegR * 0.1, px, yBase, pegR);
@@ -192,11 +207,12 @@ export class SceneRenderer {
       // Discreet key hint label (1..6) on the left inner rim
       if (radius >= 95) {
         const fontSize = Math.max(9, Math.round(radius * 0.036));
+        const isActive = str.amplitude > 0.0005 || isDivided;
         ctx.font = `600 ${fontSize}px ui-monospace, SFMono-Regular, Menlo, monospace`;
         ctx.textAlign = 'right';
         ctx.textBaseline = 'middle';
         ctx.fillStyle = str.hovered || isActive
-          ? 'rgba(255, 244, 210, 0.92)'
+          ? 'rgba(255, 244, 210, 0.94)'
           : 'rgba(235, 224, 198, 0.56)';
         ctx.fillText(str.key, xStart - pegR * 1.45, yBase);
       }
@@ -206,7 +222,106 @@ export class SceneRenderer {
   }
 
   /**
-   * Draw expanding resonance ripples for string collisions and bright arcs for rim bounces.
+   * Draw one physical vibrating string segment with motion-blur envelope ghosts,
+   * resonance glow, crisp dark backing stroke, and multi-harmonic core curve.
+   * @param {CanvasRenderingContext2D} ctx
+   * @param {number} x0
+   * @param {number} x1
+   * @param {number} yBase
+   * @param {import('../physics/physics.js').StringSegmentState} seg
+   * @param {{
+   *   radius: number,
+   *   color: string,
+   *   hovered: boolean,
+   *   reducedMotion: boolean,
+   *   dragPx: number,
+   *   dragLocalT: number,
+   *   ratioLockFlash: number,
+   * }} opts
+   */
+  drawStringSegment(ctx, x0, x1, yBase, seg, opts) {
+    const span = x1 - x0;
+    if (span <= 2) return;
+
+    const { radius, color, hovered, reducedMotion, dragPx, dragLocalT, ratioLockFlash } = opts;
+    const isVibrating = seg.peakEnvelope > 0.0004 || Math.abs(dragPx) > 0.25;
+
+    // Triangular bow-pull curve helper when dragging a string directly
+    const sampleDragY = (u) => {
+      if (Math.abs(dragPx) <= 0.25) return 0;
+      const p = clamp(dragLocalT, 0.08, 0.92);
+      return u <= p ? dragPx * (u / p) : dragPx * ((1 - u) / (1 - p));
+    };
+
+    const traceLivePath = () => {
+      ctx.beginPath();
+      for (let i = 0; i <= SEGMENT_SAMPLES; i += 1) {
+        const u = i / SEGMENT_SAMPLES;
+        const x = x0 + span * u;
+        const wavePx = reducedMotion ? 0 : sampleSegmentDisplacement(seg, u) * radius;
+        const y = yBase + wavePx + sampleDragY(u);
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+    };
+
+    // Realistic vibrating motion-blur envelope (subtle upper & lower humming ghost curves)
+    if (!reducedMotion && seg.peakEnvelope > 0.0012) {
+      const envPx = seg.peakEnvelope * radius;
+      const ghostAlpha = clamp(envPx / (radius * 0.065), 0.06, 0.34);
+
+      for (const sign of [-1, 1]) {
+        ctx.beginPath();
+        for (let i = 0; i <= 24; i += 1) {
+          const u = i / 24;
+          const x = x0 + span * u;
+          const y = yBase + sign * envPx * Math.sin(Math.PI * u) * 0.92;
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.strokeStyle = color;
+        ctx.globalAlpha = ghostAlpha;
+        ctx.lineWidth = Math.max(1.4, radius * 0.006);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    // Soft resonance glow behind vibrating / hovered / ratio-locked segment
+    if (isVibrating || hovered || seg.glow > 0.01 || ratioLockFlash > 0.02) {
+      const glowStrength = Math.max(seg.glow, hovered ? 0.35 : 0, ratioLockFlash * 0.85);
+      traceLivePath();
+      ctx.strokeStyle = ratioLockFlash > 0.2 ? '#ffe59c' : color;
+      ctx.globalAlpha = 0.22 + glowStrength * 0.48;
+      ctx.lineWidth = Math.max(5, radius * (0.017 + glowStrength * 0.02));
+      ctx.lineCap = 'round';
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+
+    // Dark backing stroke for crisp contrast over stained glass panes
+    traceLivePath();
+    ctx.strokeStyle = 'rgba(7, 8, 14, 0.8)';
+    ctx.lineWidth = Math.max(3.1, radius * 0.0102);
+    ctx.lineCap = 'round';
+    ctx.stroke();
+
+    // Primary luminous core string
+    traceLivePath();
+    ctx.strokeStyle = isVibrating || hovered || ratioLockFlash > 0.15 ? '#fff8e4' : color;
+    ctx.lineWidth = Math.max(1.5, radius * (isVibrating || hovered ? 0.0056 : 0.0044));
+    ctx.stroke();
+
+    // Fine metallic filament sheen when calm
+    if (!isVibrating && !hovered) {
+      ctx.strokeStyle = 'rgba(255, 244, 214, 0.45)';
+      ctx.lineWidth = Math.max(0.7, radius * 0.0018);
+      ctx.stroke();
+    }
+  }
+
+  /**
+   * Draw expanding resonance ripples for string hits, boundary bounces, and exact ratio locks.
    * @param {CanvasRenderingContext2D} ctx
    * @param {import('../physics/physics.js').PhysicsWorld} physics
    */
@@ -238,18 +353,23 @@ export class SceneRenderer {
           ctx.stroke();
         }
       } else {
+        const isRatio = ripple.kind === 'ratio';
         const copies = ripple.mirrored
           ? getShardSymmetryCopies({ xRatio: ripple.xRatio, yRatio: ripple.yRatio }, symmetryOrder)
           : [{ xRatio: ripple.xRatio, yRatio: ripple.yRatio, isPrimary: true }];
 
-        const ringR = bounds.radius * (0.02 + progress * (0.11 + ripple.strength * 0.05));
+        const maxExpand = isRatio ? 0.18 : 0.11 + ripple.strength * 0.05;
+        const ringR = bounds.radius * (0.02 + progress * maxExpand);
+
         for (const copy of copies) {
           const pt = normalizedToCanvas(copy.xRatio, copy.yRatio, bounds);
           ctx.beginPath();
           ctx.arc(pt.x, pt.y, ringR, 0, TWO_PI);
-          ctx.strokeStyle = copy.isPrimary ? '#fff6dc' : tone.core;
-          ctx.globalAlpha = fade * (copy.isPrimary ? 0.85 : 0.34);
-          ctx.lineWidth = Math.max(1.2, bounds.radius * (copy.isPrimary ? 0.0085 : 0.005));
+          ctx.strokeStyle = isRatio
+            ? (copy.isPrimary ? '#ffeaa8' : '#e6b85c')
+            : (copy.isPrimary ? '#fff6dc' : tone.core);
+          ctx.globalAlpha = fade * (copy.isPrimary ? (isRatio ? 0.95 : 0.85) : 0.34);
+          ctx.lineWidth = Math.max(1.2, bounds.radius * (copy.isPrimary ? (isRatio ? 0.011 : 0.0085) : 0.005));
           ctx.stroke();
         }
       }
@@ -257,11 +377,6 @@ export class SceneRenderer {
     ctx.restore();
   }
 
-  /**
-   * Draw sleek tapering stained-glass motion trails behind moving shards & their mirrors.
-   * @param {CanvasRenderingContext2D} ctx
-   * @param {import('../physics/physics.js').PhysicsWorld} physics
-   */
   drawShardTrails(ctx, physics) {
     const { bounds, shards, symmetryOrder } = physics;
 
@@ -275,7 +390,6 @@ export class SceneRenderer {
       const tone = THEME.glass[shard.colorKey] ?? THEME.glass.amber;
       const baseWidth = Math.max(2, shard.sizeRatio * bounds.radius * 0.42);
 
-      // Symmetrical trail ribbons mirrored across all kaleidoscopic copies
       for (let i = 0; i < symmetryOrder; i += 1) {
         const angle = (i / symmetryOrder) * TWO_PI;
         const cos = Math.cos(angle);
@@ -307,11 +421,6 @@ export class SceneRenderer {
     ctx.restore();
   }
 
-  /**
-   * Draw a subtle dashed brass tether line when spring-dragging a shard with the mouse.
-   * @param {CanvasRenderingContext2D} ctx
-   * @param {import('../physics/physics.js').PhysicsWorld} physics
-   */
   drawDragTether(ctx, physics) {
     const { bounds, shards } = physics;
     const dragged = shards.find((s) => s.dragging);
@@ -340,15 +449,9 @@ export class SceneRenderer {
     ctx.restore();
   }
 
-  /**
-   * Render movable symmetry shards and their N-fold kaleidoscopic mirror reflections.
-   * @param {CanvasRenderingContext2D} ctx
-   * @param {import('../physics/physics.js').PhysicsWorld} physics
-   */
   drawSymmetryShards(ctx, physics) {
     const { bounds, shards, symmetryOrder, selectedShardIndex } = physics;
 
-    // 1. Subtle geometric mandala polygon connecting selected shard mirrors
     const selected = shards[selectedShardIndex];
     if (selected) {
       const copies = getShardSymmetryCopies(selected, symmetryOrder);
@@ -367,7 +470,6 @@ export class SceneRenderer {
       ctx.restore();
     }
 
-    // 2. Symmetrical mirror reflections (behind primary interactive shards)
     shards.forEach((shard, shardIdx) => {
       const copies = getShardSymmetryCopies(shard, symmetryOrder);
       const isSelected = shardIdx === selectedShardIndex;
@@ -380,6 +482,7 @@ export class SceneRenderer {
           isHovered: false,
           isDragging: shard.dragging,
           isMoving: shard.isMoving,
+          isDividing: shard.dividingStringId !== null,
           speedRatio: clamp(shard.speed / INTERACTION_CONFIG.shardMaxSpeed, 0, 1),
           hitFlash: shard.hitFlash,
           boundaryFlash: shard.boundaryFlash,
@@ -389,7 +492,6 @@ export class SceneRenderer {
       }
     });
 
-    // 3. Primary movable control shards (crisp & prominent)
     shards.forEach((shard, shardIdx) => {
       const pos = normalizedToCanvas(shard.xRatio, shard.yRatio, bounds);
       const isSelected = shardIdx === selectedShardIndex;
@@ -399,6 +501,7 @@ export class SceneRenderer {
         isHovered: shard.hovered,
         isDragging: shard.dragging,
         isMoving: shard.isMoving,
+        isDividing: shard.dividingStringId !== null,
         speedRatio: clamp(shard.speed / INTERACTION_CONFIG.shardMaxSpeed, 0, 1),
         hitFlash: shard.hitFlash,
         boundaryFlash: shard.boundaryFlash,
@@ -409,26 +512,75 @@ export class SceneRenderer {
   }
 
   /**
-   * Draw an individual faceted diamond/prism stained-glass shard with motion/collision feedback.
+   * Draw clean floating ratio badges above divided monochord strings.
+   * Gold highlight badge when locked on an exact harmonic ratio.
    * @param {CanvasRenderingContext2D} ctx
-   * @param {number} x
-   * @param {number} y
-   * @param {number} sizePx
-   * @param {number} rotation
-   * @param {string} colorKey
-   * @param {{
-   *   isPrimary: boolean,
-   *   isSelected: boolean,
-   *   isHovered: boolean,
-   *   isDragging: boolean,
-   *   isMoving: boolean,
-   *   speedRatio: number,
-   *   hitFlash: number,
-   *   boundaryFlash: number,
-   *   vx: number,
-   *   vy: number,
-   * }} flags
+   * @param {import('../physics/physics.js').PhysicsWorld} physics
    */
+  drawRatioBadges(ctx, physics) {
+    const { bounds, strings } = physics;
+    const { centerX, centerY, radius } = bounds;
+    if (radius < 100) return;
+
+    const fontSize = Math.max(10, Math.round(radius * 0.036));
+    const padX = Math.max(6, fontSize * 0.6);
+    const pillH = Math.round(fontSize * 1.65);
+
+    ctx.save();
+    ctx.font = `600 ${fontSize}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    for (const str of strings) {
+      if (str.divisionPoint === null || !str.detectedRatio) continue;
+      const { xHalfRatio } = getChordHalfSpan(str.yRatio);
+      const xStart = centerX - xHalfRatio * radius;
+      const bridgeX = xStart + (2 * xHalfRatio * radius) * str.divisionPoint;
+      const yBase = centerY + str.yRatio * radius;
+      const ratio = str.detectedRatio;
+
+      const label = ratio.isExact
+        ? `${ratio.segRatio} · ${ratio.interval} (${ratio.pitchRatio})`
+        : `${ratio.segRatio} · ${ratio.pitchRatio}`;
+
+      const pillW = Math.max(pillH * 2, label.length * fontSize * 0.64 + padX * 2);
+      const halfW = pillW * 0.5;
+      const bx = clamp(bridgeX, halfW + 12, bounds.width - halfW - 12);
+      const by = Math.max(pillH + 12, yBase - Math.max(24, radius * 0.11));
+      const r = pillH * 0.5;
+
+      // Rounded pill silhouette using pure arc/line segments for wide compatibility
+      const xL = bx - halfW;
+      const xR = bx + halfW;
+      const yT = by - r;
+      const yB = by + r;
+
+      ctx.beginPath();
+      ctx.moveTo(xL + r, yT);
+      ctx.lineTo(xR - r, yT);
+      ctx.arc(xR - r, by, r, -Math.PI / 2, Math.PI / 2);
+      ctx.lineTo(xL + r, yB);
+      ctx.arc(xL + r, by, r, Math.PI / 2, Math.PI * 1.5);
+      ctx.closePath();
+
+      ctx.fillStyle = ratio.isExact
+        ? 'rgba(34, 26, 12, 0.90)'
+        : 'rgba(11, 14, 24, 0.82)';
+      ctx.fill();
+
+      ctx.lineWidth = ratio.isExact ? 1.5 : 1;
+      ctx.strokeStyle = ratio.isExact
+        ? `rgba(255, 224, 134, ${(0.78 + str.ratioLockFlash * 0.22).toFixed(3)})`
+        : 'rgba(219, 185, 118, 0.36)';
+      ctx.stroke();
+
+      ctx.fillStyle = ratio.isExact ? '#ffefc0' : '#d6ceb8';
+      ctx.fillText(label, bx, by + 0.5);
+    }
+
+    ctx.restore();
+  }
+
   drawShardFacet(ctx, x, y, sizePx, rotation, colorKey, flags) {
     const tone = THEME.glass[colorKey] ?? THEME.glass.amber;
     const scaleBoost = flags.isPrimary ? 1 + flags.speedRatio * 0.06 + flags.hitFlash * 0.1 : 1;
@@ -438,13 +590,16 @@ export class SceneRenderer {
     ctx.save();
     ctx.translate(x, y);
 
-    // Velocity-based directional glow aura behind moving primary shard
-    if (flags.isPrimary && (flags.isMoving || flags.hitFlash > 0.05 || flags.boundaryFlash > 0.05)) {
+    if (flags.isPrimary && (flags.isMoving || flags.hitFlash > 0.05 || flags.boundaryFlash > 0.05 || flags.isDividing)) {
       const auraR = sizePx * (1.75 + flags.speedRatio * 0.45 + flags.hitFlash * 0.55);
       const aura = ctx.createRadialGradient(0, 0, sizePx * 0.15, 0, 0, auraR);
-      const strength = clamp(0.18 + flags.speedRatio * 0.25 + flags.hitFlash * 0.4, 0, 0.75);
-      aura.addColorStop(0, flags.hitFlash > 0.25
-        ? `rgba(255, 245, 210, ${strength.toFixed(3)})`
+      const strength = clamp(
+        0.16 + flags.speedRatio * 0.24 + flags.hitFlash * 0.4 + (flags.isDividing ? 0.14 : 0),
+        0,
+        0.75
+      );
+      aura.addColorStop(0, flags.hitFlash > 0.25 || flags.isDividing
+        ? `rgba(255, 240, 195, ${strength.toFixed(3)})`
         : tone.core);
       aura.addColorStop(1, 'rgba(0, 0, 0, 0)');
       ctx.save();
@@ -456,7 +611,6 @@ export class SceneRenderer {
       ctx.restore();
     }
 
-    // Subtle direction chevron pointing along movement vector on active primary shard
     if (flags.isPrimary && flags.speedRatio > 0.1) {
       const moveAngle = Math.atan2(flags.vy, flags.vx);
       const chevronR = sizePx * (1.58 + flags.speedRatio * 0.2);
@@ -482,16 +636,15 @@ export class SceneRenderer {
       );
     }
 
-    // Selection / drag / rim-impact halo ring
-    if (flags.isPrimary && (flags.isSelected || flags.isHovered || flags.isDragging || flags.hitFlash > 0.08)) {
+    if (flags.isPrimary && (flags.isSelected || flags.isHovered || flags.isDragging || flags.hitFlash > 0.08 || flags.isDividing)) {
       ctx.save();
       const ringR = sizePx * (flags.isDragging ? 1.48 : flags.isMoving ? 1.42 : 1.34);
       ctx.beginPath();
       ctx.arc(0, 0, ringR, 0, TWO_PI);
       ctx.strokeStyle = flags.boundaryFlash > 0.2
         ? `rgba(255, 168, 120, ${(0.65 + flags.boundaryFlash * 0.35).toFixed(3)})`
-        : flags.isDragging || flags.hitFlash > 0.2
-          ? 'rgba(255, 240, 192, 0.94)'
+        : flags.isDividing || flags.isDragging || flags.hitFlash > 0.2
+          ? 'rgba(255, 232, 162, 0.94)'
           : flags.isSelected
             ? 'rgba(235, 200, 122, 0.78)'
             : 'rgba(255, 248, 224, 0.48)';
@@ -500,7 +653,6 @@ export class SceneRenderer {
       ctx.restore();
     }
 
-    // Outer shadow behind primary shards so they float clearly above the strings
     if (flags.isPrimary) {
       ctx.shadowColor = 'rgba(0, 0, 0, 0.62)';
       ctx.shadowBlur = Math.max(8, sizePx * 0.35);
@@ -512,7 +664,6 @@ export class SceneRenderer {
     grad.addColorStop(0.68, tone.mid);
     grad.addColorStop(1, tone.deep);
 
-    // Kite / Gothic diamond silhouette
     ctx.beginPath();
     ctx.moveTo(0, -h);
     ctx.lineTo(w, 0);
@@ -522,7 +673,6 @@ export class SceneRenderer {
     ctx.fillStyle = grad;
     ctx.fill();
 
-    // Brief white-gold flash overlay on collision
     if (flags.hitFlash > 0.04) {
       ctx.save();
       ctx.globalAlpha = flags.hitFlash * (flags.isPrimary ? 0.58 : 0.36);
@@ -531,17 +681,15 @@ export class SceneRenderer {
       ctx.restore();
     }
 
-    // Clear shadow before crisp lead linework & specular facets
     ctx.shadowColor = 'transparent';
     ctx.shadowBlur = 0;
 
     ctx.lineWidth = Math.max(1.4, sizePx * (flags.isPrimary ? 0.095 : 0.07));
-    ctx.strokeStyle = flags.isPrimary && (flags.isSelected || flags.hitFlash > 0.2)
+    ctx.strokeStyle = flags.isPrimary && (flags.isSelected || flags.isDividing || flags.hitFlash > 0.2)
       ? '#f5dca2'
       : THEME.leadCame;
     ctx.stroke();
 
-    // Inner bevel facet lines for jewel cut depth
     ctx.beginPath();
     ctx.moveTo(0, -h);
     ctx.lineTo(0, h);
@@ -551,7 +699,6 @@ export class SceneRenderer {
     ctx.strokeStyle = 'rgba(9, 10, 16, 0.55)';
     ctx.stroke();
 
-    // Crisp upper-left glass specular highlight
     ctx.beginPath();
     ctx.moveTo(0, -h * 0.78);
     ctx.lineTo(-w * 0.42, -h * 0.06);

@@ -30,6 +30,8 @@ export class UIManager {
       infoSpeed: document.getElementById('info-speed'),
       infoLastHit: document.getElementById('info-last-hit'),
       infoCollisions: document.getElementById('info-collisions'),
+      infoRatio: document.getElementById('info-ratio'),
+      infoDivided: document.getElementById('info-divided'),
       infoStrings: document.getElementById('info-strings'),
       infoViewport: document.getElementById('info-viewport'),
       infoDpr: document.getElementById('info-dpr'),
@@ -114,6 +116,8 @@ export class UIManager {
    *   shardSpeed: number,
    *   lastHit: string,
    *   collisionCount: number,
+   *   dividedStrings: number,
+   *   detectedRatio: string,
    *   activeStrings: number,
    *   totalStrings: number,
    *   input: import('../input/input.js').InputSnapshot,
@@ -130,6 +134,8 @@ export class UIManager {
     if (elements.infoSpeed) elements.infoSpeed.textContent = `${state.shardSpeed.toFixed(2)} R/s`;
     if (elements.infoLastHit) elements.infoLastHit.textContent = state.lastHit;
     if (elements.infoCollisions) elements.infoCollisions.textContent = String(state.collisionCount);
+    if (elements.infoRatio) elements.infoRatio.textContent = state.detectedRatio;
+    if (elements.infoDivided) elements.infoDivided.textContent = `${state.dividedStrings} / ${state.totalStrings}`;
     if (elements.infoStrings) {
       elements.infoStrings.textContent = `${state.activeStrings} / ${state.totalStrings} active`;
     }

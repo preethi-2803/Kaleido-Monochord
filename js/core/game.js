@@ -189,7 +189,8 @@ export class KaleidoGame {
     if (hitString) {
       this.draggedStringId = hitString.id;
       const { xHalfRatio } = getChordHalfSpan(hitString.yRatio);
-      const normX = xHalfRatio > 0 ? pointer.xRatio / xHalfRatio : 0;
+      const normX = xHalfRatio > 0 ? clamp(pointer.xRatio / xHalfRatio, -0.92, 0.92) : 0;
+      hitString.dragPosT = (normX + 1) * 0.5;
       this.physics.pluckString(hitString.id, 0.85, normX);
       hitString.dragOffsetY = clamp(
         pointer.yRatio - hitString.yRatio,
@@ -218,12 +219,12 @@ export class KaleidoGame {
     if (this.draggedStringId) {
       const str = this.physics.strings.find((s) => s.id === this.draggedStringId);
       if (str) {
+        const { xHalfRatio } = getChordHalfSpan(str.yRatio);
+        const normX = xHalfRatio > 0 ? clamp(pointer.xRatio / xHalfRatio, -0.92, 0.92) : 0;
+        str.dragPosT = (normX + 1) * 0.5;
         const delta = pointer.yRatio - str.yRatio;
         const maxPull = INTERACTION_CONFIG.stringMaxAmplitudeRatio * 1.15;
         if (Math.abs(delta) > maxPull * 1.45) {
-          // Release cleanly like a plucked string once pulled past snap threshold
-          const { xHalfRatio } = getChordHalfSpan(str.yRatio);
-          const normX = xHalfRatio > 0 ? pointer.xRatio / xHalfRatio : 0;
           this.physics.pluckString(str.id, 1.0, normX);
           this.draggedStringId = null;
         } else {
@@ -398,13 +399,26 @@ export class KaleidoGame {
     this.physics.step(clampedDt);
 
     const selected = this.physics.getSelectedShard();
+    const dividedStr = selected?.dividingStringId
+      ? this.physics.strings.find((s) => s.id === selected.dividingStringId)
+      : this.physics.strings.find((s) => s.divisionPoint !== null);
+    const activeRatio = dividedStr?.detectedRatio ?? null;
     const recentHit =
       this.physics.elapsed - this.physics.lastCollisionTimestamp < INTERACTION_CONFIG.feedbackHoldSeconds;
-    const statusText = recentHit
-      ? `Hit · ${this.physics.lastCollisionLabel}`
-      : selected?.isMoving
-        ? `Moving ${selected.name} · ${this.physics.symmetryOrder}×`
-        : `${selected ? selected.name : 'None'} · ${this.physics.symmetryOrder}× symmetry`;
+
+    let statusText;
+    if (dividedStr && activeRatio?.isExact) {
+      statusText = `Exact ${activeRatio.segRatio} · ${activeRatio.interval} (${activeRatio.pitchRatio})`;
+    } else if (recentHit) {
+      statusText = `Hit · ${this.physics.lastCollisionLabel}`;
+    } else if (dividedStr && activeRatio) {
+      statusText = `Dividing ${dividedStr.label} · ${activeRatio.segRatio}`;
+    } else if (selected?.isMoving) {
+      statusText = `Moving ${selected.name} · ${this.physics.symmetryOrder}×`;
+    } else {
+      statusText = `${selected ? selected.name : 'None'} · ${this.physics.symmetryOrder}× symmetry`;
+    }
+
     if (statusText !== this.lastStatusText) {
       this.lastStatusText = statusText;
       this.ui.setStatus(statusText);
@@ -421,6 +435,10 @@ export class KaleidoGame {
       shardSpeed: selected ? selected.speed : 0,
       lastHit: this.physics.lastCollisionLabel,
       collisionCount: this.physics.collisionCount,
+      dividedStrings: this.physics.getDividedStringCount(),
+      detectedRatio: activeRatio
+        ? (activeRatio.isExact ? `${activeRatio.segRatio} (${activeRatio.interval})` : activeRatio.segRatio)
+        : '—',
       activeStrings: this.physics.getActiveStringCount(),
       totalStrings: this.physics.strings.length,
       input: this.input.getSnapshot(),

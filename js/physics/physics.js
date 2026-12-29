@@ -1,13 +1,12 @@
 /**
- * Physics, smooth movement, and collision detection module for Kaleido Monochord.
- * Handles rose-window coordinate transforms, harmonic monochord string vibrations,
- * velocity-smoothed shard motion (keyboard inertia & damped mouse drag),
- * swept string collisions, circular boundary bounces, trails, and ripple effects.
+ * Physics, realistic multi-harmonic monochord string simulation, division-point
+ * ratio detection, smooth shard movement, and collision detection.
  */
 
 import {
   APP_CONFIG,
   DEFAULT_SYMMETRY_ORDER,
+  HARMONIC_DIVISIONS,
   INITIAL_SHARDS,
   INTERACTION_CONFIG,
   MONOCHORD_STRINGS,
@@ -34,6 +33,32 @@ const TWO_PI = Math.PI * 2;
  */
 
 /**
+ * @typedef {Object} HarmonicMode
+ * @property {number} mode         1 = fundamental, 2 = 2nd harmonic, ...
+ * @property {number} amplitude    Current displacement amplitude (normalized to R)
+ * @property {number} phase        Phase in radians
+ */
+
+/**
+ * @typedef {Object} StringSegmentState
+ * @property {HarmonicMode[]} modes
+ * @property {number} peakEnvelope Positive/negative ghost envelope amplitude
+ * @property {number} glow         Segment luminance glow (0..1)
+ */
+
+/**
+ * @typedef {Object} RatioMatch
+ * @property {boolean} isExact
+ * @property {string} segRatio     e.g. "2:1" or "42:58"
+ * @property {string} interval     e.g. "Fifth" or "Custom"
+ * @property {string} pitchRatio   e.g. "3:2" or "1.72:1"
+ * @property {number} targetP      Exact mathematical p when matched, else raw p
+ * @property {number} exactness    0..1 proximity score (1 = exact mathematical lock)
+ * @property {number} error        Signed offset (p - targetP)
+ * @property {number} centsOffset  Pitch deviation in cents from matched ratio
+ */
+
+/**
  * @typedef {Object} MonochordStringState
  * @property {string} id
  * @property {string} key
@@ -42,13 +67,22 @@ const TWO_PI = Math.PI * 2;
  * @property {number} yRatio
  * @property {string} colorKey
  * @property {number} visualHz
- * @property {number} amplitude
- * @property {number} phase
- * @property {number} glow
- * @property {number} pluckPointX
+ * @property {number} amplitude       Overall max displacement (kept synced for consumers/HUD)
+ * @property {number} phase           Fundamental phase
+ * @property {number} glow            Overall glow (0..1)
+ * @property {number} pluckPointX     Normalized horizontal position (-1..1)
  * @property {boolean} hovered
  * @property {number} dragOffsetY
+ * @property {number} dragPosT        Normalized 0..1 position where string is pulled
  * @property {number} pluckCount
+ * @property {string | null} dividerShardId  ID of shard currently acting as movable bridge
+ * @property {number | null} divisionPoint   Normalized bridge fraction p in (0..1), or null if undivided
+ * @property {RatioMatch | null} detectedRatio
+ * @property {string | null} lastLockedSegRatio
+ * @property {number} ratioLockFlash  Brief gilded lock pulse (0..1)
+ * @property {StringSegmentState} wholeSegment
+ * @property {StringSegmentState} leftSegment
+ * @property {StringSegmentState} rightSegment
  */
 
 /**
@@ -78,6 +112,7 @@ const TWO_PI = Math.PI * 2;
  * @property {boolean} dragging
  * @property {boolean} isMoving
  * @property {boolean} touchingBoundary
+ * @property {string | null} dividingStringId
  * @property {number} hitFlash
  * @property {number} boundaryFlash
  * @property {TrailPoint[]} trail
@@ -86,10 +121,10 @@ const TWO_PI = Math.PI * 2;
 
 /**
  * @typedef {Object} CollisionRipple
- * @property {'string' | 'boundary'} kind
+ * @property {'string' | 'boundary' | 'ratio'} kind
  * @property {number} xRatio
  * @property {number} yRatio
- * @property {number} angleRadians   Used for boundary impact arcs
+ * @property {number} angleRadians
  * @property {string} colorKey
  * @property {number} age
  * @property {number} duration
@@ -99,16 +134,196 @@ const TWO_PI = Math.PI * 2;
 
 /**
  * @typedef {Object} CollisionEvent
- * @property {'string' | 'boundary'} kind
+ * @property {'string' | 'boundary' | 'ratio'} kind
  * @property {string} shardId
  * @property {string} shardName
  * @property {string} [stringId]
  * @property {string} [stringLabel]
+ * @property {string} [ratioLabel]
  * @property {number} xRatio
  * @property {number} yRatio
  * @property {number} impactSpeed
  * @property {number} time
  */
+
+/**
+ * Create a clean multi-harmonic standing wave segment container.
+ * @returns {StringSegmentState}
+ */
+function createSegmentState() {
+  const modes = [];
+  for (let n = 1; n <= INTERACTION_CONFIG.stringHarmonicCount; n += 1) {
+    modes.push({ mode: n, amplitude: 0, phase: 0 });
+  }
+  return {
+    modes,
+    peakEnvelope: 0,
+    glow: 0,
+  };
+}
+
+/**
+ * Reset a wave segment smoothly to rest.
+ * @param {StringSegmentState} seg
+ */
+function resetSegment(seg) {
+  for (const m of seg.modes) {
+    m.amplitude = 0;
+    m.phase = 0;
+  }
+  seg.peakEnvelope = 0;
+  seg.glow = 0;
+}
+
+/**
+ * Excite a wave segment using a realistic plucked-string Fourier harmonic series:
+ * amplitude_n ∝ sin(n * π * pluckT) / n².
+ * Plucking near the center produces a pure round fundamental; plucking near the
+ * bridge excites shimmering upper harmonics.
+ * @param {StringSegmentState} seg
+ * @param {number} strength   (0.15..1.2)
+ * @param {number} pluckT     Normalized pluck location inside segment (0..1)
+ * @param {number} maxAmp     Base maximum amplitude (normalized to R)
+ */
+export function exciteSegment(seg, strength, pluckT, maxAmp) {
+  const clampedT = clamp(pluckT, 0.08, 0.92);
+  const clampedStrength = clamp(strength, 0.12, 1.2);
+  let totalPeak = 0;
+
+  for (const m of seg.modes) {
+    // Classic triangular plucked-string Fourier weighting
+    const coupling = Math.abs(Math.sin(m.mode * Math.PI * clampedT));
+    const amp = (maxAmp * clampedStrength * coupling) / (m.mode * m.mode);
+    m.amplitude = Math.max(m.amplitude * 0.35, amp);
+    m.phase = Math.PI * 0.5; // Release from peak displacement
+    totalPeak += m.amplitude;
+  }
+
+  seg.peakEnvelope = Math.max(seg.peakEnvelope, clamp(totalPeak, 0, maxAmp * 1.25));
+  seg.glow = Math.max(seg.glow, clamp(clampedStrength, 0.25, 1.0));
+}
+
+/**
+ * Advance all harmonic modes in a segment according to its effective length ratio.
+ * Shorter segments vibrate faster (Pythagorean law: f ∝ 1 / lengthRatio).
+ * Higher overtones damp faster than the fundamental mode.
+ * @param {StringSegmentState} seg
+ * @param {number} baseVisualHz
+ * @param {number} lengthRatio   Fraction of open string length (0.14..1.0)
+ * @param {number} dt
+ * @returns {number} Current summed peak amplitude
+ */
+export function stepSegment(seg, baseVisualHz, lengthRatio, dt) {
+  const safeLen = clamp(lengthRatio, 0.14, 1.0);
+  // Subtle visual frequency compression for very short segments so motion stays crisp & readable
+  const freqScale = Math.pow(1 / safeLen, 0.72);
+  let sumAmp = 0;
+
+  for (const m of seg.modes) {
+    if (m.amplitude > 0.00018) {
+      const modeHz = baseVisualHz * freqScale * m.mode;
+      const modeDamping =
+        INTERACTION_CONFIG.stringDamping +
+        (m.mode - 1) * INTERACTION_CONFIG.stringOvertoneDampingStep;
+      m.phase += modeHz * TWO_PI * dt;
+      m.amplitude *= Math.exp(-modeDamping * dt);
+      sumAmp += m.amplitude;
+    } else {
+      m.amplitude = 0;
+      m.phase = 0;
+    }
+  }
+
+  if (seg.peakEnvelope > 0.0002) {
+    seg.peakEnvelope *= Math.exp(-INTERACTION_CONFIG.stringDamping * 0.92 * dt);
+  } else {
+    seg.peakEnvelope = 0;
+  }
+
+  if (seg.glow > 0.002) {
+    seg.glow *= Math.exp(-3.1 * dt);
+  } else {
+    seg.glow = 0;
+  }
+
+  return sumAmp;
+}
+
+/**
+ * Evaluate exact physical multi-harmonic standing wave displacement along a segment.
+ * Always equals exactly 0 at fixed endpoints (u = 0 and u = 1).
+ * @param {StringSegmentState} seg
+ * @param {number} u  Normalized position along the segment (0..1)
+ * @returns {number} Normalized displacement (relative to R)
+ */
+export function sampleSegmentDisplacement(seg, u) {
+  if (u <= 0 || u >= 1) return 0;
+  let y = 0;
+  for (const m of seg.modes) {
+    if (m.amplitude <= 0.00018) continue;
+    y += m.amplitude * Math.sin(m.mode * Math.PI * u) * Math.sin(m.phase);
+  }
+  return y;
+}
+
+/**
+ * Detect whether a string division point p in (0..1) matches an exact harmonic ratio.
+ * Returns exact interval metadata when within tolerance, or live ratio readout otherwise.
+ * @param {number} p
+ * @param {number} [tolerance]
+ * @returns {RatioMatch}
+ */
+export function detectHarmonicRatio(p, tolerance = INTERACTION_CONFIG.ratioSnapTolerance) {
+  const safeP = clamp(p, 0.01, 0.99);
+  let best = HARMONIC_DIVISIONS[0];
+  let bestError = safeP - best.p;
+  let bestAbs = Math.abs(bestError);
+
+  for (let i = 1; i < HARMONIC_DIVISIONS.length; i += 1) {
+    const candidate = HARMONIC_DIVISIONS[i];
+    const err = safeP - candidate.p;
+    const absErr = Math.abs(err);
+    if (absErr < bestAbs) {
+      best = candidate;
+      bestError = err;
+      bestAbs = absErr;
+    }
+  }
+
+  // Compute musical cents deviation relative to the larger segment ratio
+  const largerActual = Math.max(safeP, 1 - safeP);
+  const largerTarget = Math.max(best.p, 1 - best.p);
+  const centsOffset = 1200 * Math.log2(largerTarget / largerActual);
+
+  if (bestAbs <= tolerance) {
+    const exactness = clamp(1 - bestAbs / tolerance, 0, 1);
+    return {
+      isExact: true,
+      segRatio: best.segRatio,
+      interval: best.interval,
+      pitchRatio: best.pitchRatio,
+      targetP: best.p,
+      exactness,
+      error: bestError,
+      centsOffset,
+    };
+  }
+
+  const leftPct = Math.round(safeP * 100);
+  const rightPct = 100 - leftPct;
+  const pitchFactor = 1 / largerActual;
+
+  return {
+    isExact: false,
+    segRatio: `${leftPct}:${rightPct}`,
+    interval: 'Custom',
+    pitchRatio: `${pitchFactor.toFixed(2)}:1`,
+    targetP: safeP,
+    exactness: 0,
+    error: 0,
+    centsOffset: 0,
+  };
+}
 
 /**
  * Convert Cartesian viewport coordinates to polar coordinates relative to the rose center.
@@ -124,11 +339,7 @@ export function cartesianToPolar(x, y, bounds) {
   const angleRadians = Math.atan2(dy, dx);
   const angleDegrees = ((angleRadians * 180) / Math.PI + 360) % 360;
 
-  return {
-    radiusNormalized: radius,
-    angleRadians,
-    angleDegrees,
-  };
+  return { radiusNormalized: radius, angleRadians, angleDegrees };
 }
 
 /**
@@ -187,7 +398,7 @@ export function getChordHalfSpan(yRatio) {
 }
 
 /**
- * Compute rotated mirror transforms for a shard under N-fold rotational symmetry.
+ * Compute rotated mirror transforms for a shard/point under N-fold rotational symmetry.
  * @param {{ xRatio: number, yRatio: number, rotation?: number }} point
  * @param {number} symmetryOrder
  * @returns {Array<{xRatio: number, yRatio: number, rotation: number, isPrimary: boolean, index: number}>}
@@ -226,8 +437,7 @@ export function clamp(value, min, max) {
 }
 
 /**
- * Check if a swept vertical segment (prevY -> nextY) crosses a horizontal line at lineY,
- * returning the interpolation fraction t in [0, 1] or null if it did not cross.
+ * Check if a swept vertical segment (prevY -> nextY) crosses a horizontal line at lineY.
  * @param {number} prevY
  * @param {number} nextY
  * @param {number} lineY
@@ -254,19 +464,12 @@ export class PhysicsWorld {
     this.elapsed = 0;
 
     /** @type {RoseBounds} */
-    this.bounds = {
-      width: 0,
-      height: 0,
-      centerX: 0,
-      centerY: 0,
-      radius: 0,
-    };
+    this.bounds = { width: 0, height: 0, centerX: 0, centerY: 0, radius: 0 };
 
     /** @type {number} */
     this.symmetryOrder = DEFAULT_SYMMETRY_ORDER;
     /** @type {number} */
     this.selectedShardIndex = 0;
-
     /** @type {{ x: number, y: number }} */
     this.keyboardInput = { x: 0, y: 0 };
 
@@ -302,7 +505,16 @@ export class PhysicsWorld {
       pluckPointX: 0,
       hovered: false,
       dragOffsetY: 0,
+      dragPosT: 0.5,
       pluckCount: 0,
+      dividerShardId: null,
+      divisionPoint: null,
+      detectedRatio: null,
+      lastLockedSegRatio: null,
+      ratioLockFlash: 0,
+      wholeSegment: createSegmentState(),
+      leftSegment: createSegmentState(),
+      rightSegment: createSegmentState(),
     }));
 
     this.shards = INITIAL_SHARDS.map((def) => ({
@@ -318,6 +530,7 @@ export class PhysicsWorld {
       dragging: false,
       isMoving: false,
       touchingBoundary: false,
+      dividingStringId: null,
       hitFlash: 0,
       boundaryFlash: 0,
       trail: [],
@@ -332,6 +545,9 @@ export class PhysicsWorld {
     this.boundaryGlow = 0;
     this.lastCollisionLabel = 'None';
     this.lastCollisionTimestamp = -10;
+
+    // Evaluate initial shard divider placement cleanly
+    this.updateStringDivisions();
   }
 
   /**
@@ -380,12 +596,6 @@ export class PhysicsWorld {
     this.keyboardInput.y = dirY / len;
   }
 
-  /**
-   * Begin smooth mouse dragging for a shard.
-   * @param {number} index
-   * @param {number} targetXRatio
-   * @param {number} targetYRatio
-   */
   beginShardDrag(index, targetXRatio, targetYRatio) {
     const shard = this.shards[index];
     if (!shard) return;
@@ -397,17 +607,10 @@ export class PhysicsWorld {
     shard.targetYRatio = clamped.yRatio;
   }
 
-  /**
-   * Update the desired target position while smoothly dragging a shard with the mouse.
-   * @param {number} index
-   * @param {number} targetXRatio
-   * @param {number} targetYRatio
-   */
   setShardDragTarget(index, targetXRatio, targetYRatio) {
     const shard = this.shards[index];
     if (!shard) return;
 
-    // Allow target slightly past boundary so pushing into the rim generates clear contact feedback
     const maxTargetR = ROSE_GEOMETRY.shardBoundaryRatio + 0.08;
     const dist = Math.hypot(targetXRatio, targetYRatio);
     if (dist > maxTargetR && dist > 0) {
@@ -420,10 +623,6 @@ export class PhysicsWorld {
     }
   }
 
-  /**
-   * Release a dragged shard cleanly, preserving gentle residual inertia.
-   * @param {number} index
-   */
   endShardDrag(index) {
     const shard = this.shards[index];
     if (!shard) return;
@@ -433,19 +632,10 @@ export class PhysicsWorld {
     shard.targetYRatio = shard.yRatio;
   }
 
-  /**
-   * Compute a shard's effective circular collision radius in normalized rose coordinates.
-   * @param {SymmetryShardState} shard
-   * @returns {number}
-   */
   getShardCollisionRadius(shard) {
     return shard.sizeRatio * INTERACTION_CONFIG.shardCollisionRadiusScale;
   }
 
-  /**
-   * Cycle symmetry order through configured choices (4, 6, 8, 12).
-   * @returns {number}
-   */
   cycleSymmetryOrder() {
     const currentIdx = SYMMETRY_ORDERS.indexOf(this.symmetryOrder);
     const nextIdx = (currentIdx + 1) % SYMMETRY_ORDERS.length;
@@ -453,11 +643,6 @@ export class PhysicsWorld {
     return this.symmetryOrder;
   }
 
-  /**
-   * Select next or previous symmetry shard.
-   * @param {1 | -1} [direction]
-   * @returns {SymmetryShardState | null}
-   */
   cycleSelectedShard(direction = 1) {
     if (this.shards.length === 0) return null;
     this.selectedShardIndex =
@@ -465,13 +650,6 @@ export class PhysicsWorld {
     return this.getSelectedShard();
   }
 
-  /**
-   * Clamp a normalized point inside the movable rose glass radius.
-   * @param {number} xRatio
-   * @param {number} yRatio
-   * @param {number} [marginRatio]
-   * @returns {{xRatio: number, yRatio: number}}
-   */
   clampInsideWindow(xRatio, yRatio, marginRatio = 0) {
     const maxR = Math.max(0.08, ROSE_GEOMETRY.shardBoundaryRatio - marginRatio);
     const dist = Math.hypot(xRatio, yRatio);
@@ -482,14 +660,6 @@ export class PhysicsWorld {
     return { xRatio: xRatio * scale, yRatio: yRatio * scale };
   }
 
-  /**
-   * Immediately reposition a shard (used for snapping/testing) and resolve collisions.
-   * @param {number} index
-   * @param {number} targetXRatio
-   * @param {number} targetYRatio
-   * @param {{ pluckOnCross?: boolean, dt?: number }} [options]
-   * @returns {boolean}
-   */
   moveShardTo(index, targetXRatio, targetYRatio, options = {}) {
     const shard = this.shards[index];
     if (!shard) return false;
@@ -512,6 +682,7 @@ export class PhysicsWorld {
     }
 
     const hitBoundary = this.resolveBoundaryCollision(shard);
+    this.updateStringDivisions();
     if (pluckOnCross) {
       this.detectStringCollisions(shard, shard.prevXRatio, shard.prevYRatio);
     }
@@ -523,10 +694,6 @@ export class PhysicsWorld {
     return hitBoundary || Math.hypot(shard.xRatio - shard.prevXRatio, shard.yRatio - shard.prevYRatio) > 0.0001;
   }
 
-  /**
-   * Rotate the selected shard around its local center.
-   * @param {number} deltaRadians
-   */
   rotateSelectedShard(deltaRadians) {
     const shard = this.getSelectedShard();
     if (!shard) return;
@@ -534,20 +701,134 @@ export class PhysicsWorld {
   }
 
   /**
+   * Associate shards positioned near monochord strings as active movable divider bridges.
+   * Updates `divisionPoint`, detects exact harmonic ratios, and triggers lock feedback.
+   */
+  updateStringDivisions() {
+    const attachR = INTERACTION_CONFIG.bridgeAttachThresholdRatio;
+    const releaseR = INTERACTION_CONFIG.bridgeReleaseThresholdRatio;
+    const minP = INTERACTION_CONFIG.bridgeMinDivision;
+    const maxP = INTERACTION_CONFIG.bridgeMaxDivision;
+
+    // Clear per-shard divider tags first; reassign cleanly with hysteresis
+    for (const shard of this.shards) {
+      shard.dividingStringId = null;
+    }
+
+    for (const str of this.strings) {
+      const { xHalfRatio } = getChordHalfSpan(str.yRatio);
+      if (xHalfRatio <= 0.05) continue;
+
+      let chosenShard = null;
+      let chosenDist = Infinity;
+
+      // Prefer existing divider if still within release hysteresis zone
+      if (str.dividerShardId) {
+        const current = this.shards.find((s) => s.id === str.dividerShardId);
+        if (current) {
+          const dy = Math.abs(current.yRatio - str.yRatio);
+          const inSpan = Math.abs(current.xRatio) <= xHalfRatio * 0.94;
+          if (dy <= releaseR && inSpan) {
+            chosenShard = current;
+            chosenDist = dy;
+          }
+        }
+      }
+
+      // Otherwise choose closest free shard inside attach threshold
+      if (!chosenShard) {
+        for (const shard of this.shards) {
+          if (shard.dividingStringId !== null) continue;
+          const dy = Math.abs(shard.yRatio - str.yRatio);
+          const inSpan = Math.abs(shard.xRatio) <= xHalfRatio * 0.94;
+          if (dy <= attachR && inSpan && dy < chosenDist) {
+            chosenShard = shard;
+            chosenDist = dy;
+          }
+        }
+      }
+
+      if (chosenShard) {
+        const wasUndivided = str.dividerShardId === null;
+        str.dividerShardId = chosenShard.id;
+        chosenShard.dividingStringId = str.id;
+
+        const rawP = (chosenShard.xRatio + xHalfRatio) / (2 * xHalfRatio);
+        const clampedP = clamp(rawP, minP, maxP);
+        str.divisionPoint = clampedP;
+
+        const ratioMatch = detectHarmonicRatio(clampedP);
+        str.detectedRatio = ratioMatch;
+
+        if (wasUndivided && str.wholeSegment.peakEnvelope > 0.004) {
+          // Transfer open-string energy smoothly into divided segments
+          const amp = clamp(str.wholeSegment.peakEnvelope / INTERACTION_CONFIG.stringMaxAmplitudeRatio, 0.2, 0.9);
+          exciteSegment(str.leftSegment, amp * 0.85, 0.5, INTERACTION_CONFIG.stringMaxAmplitudeRatio);
+          exciteSegment(str.rightSegment, amp * 0.85, 0.5, INTERACTION_CONFIG.stringMaxAmplitudeRatio);
+          resetSegment(str.wholeSegment);
+        }
+
+        // Fire crisp ratio-lock visual pulse once on entering an exact harmonic division
+        if (ratioMatch.isExact) {
+          if (str.lastLockedSegRatio !== ratioMatch.segRatio) {
+            str.lastLockedSegRatio = ratioMatch.segRatio;
+            str.ratioLockFlash = 1.0;
+            const bridgeX = -xHalfRatio + ratioMatch.targetP * (2 * xHalfRatio);
+            this.recordCollision({
+              kind: 'ratio',
+              shardId: chosenShard.id,
+              shardName: chosenShard.name,
+              stringId: str.id,
+              stringLabel: str.label,
+              ratioLabel: `${ratioMatch.segRatio} ${ratioMatch.interval}`,
+              xRatio: bridgeX,
+              yRatio: str.yRatio,
+              impactSpeed: chosenShard.speed,
+              time: this.elapsed,
+            });
+            this.ripples.push({
+              kind: 'ratio',
+              xRatio: bridgeX,
+              yRatio: str.yRatio,
+              angleRadians: 0,
+              colorKey: 'amber',
+              age: 0,
+              duration: INTERACTION_CONFIG.rippleDuration * 1.15,
+              strength: 1.0,
+              mirrored: true,
+            });
+          }
+        } else {
+          str.lastLockedSegRatio = null;
+        }
+      } else {
+        // Released back to undivided whole string
+        if (str.dividerShardId !== null) {
+          const carry = Math.max(str.leftSegment.peakEnvelope, str.rightSegment.peakEnvelope);
+          if (carry > 0.004) {
+            const strength = clamp(carry / INTERACTION_CONFIG.stringMaxAmplitudeRatio, 0.2, 0.8);
+            exciteSegment(str.wholeSegment, strength, str.divisionPoint ?? 0.5, INTERACTION_CONFIG.stringMaxAmplitudeRatio);
+          }
+          resetSegment(str.leftSegment);
+          resetSegment(str.rightSegment);
+        }
+        str.dividerShardId = null;
+        str.divisionPoint = null;
+        str.detectedRatio = null;
+        str.lastLockedSegRatio = null;
+      }
+    }
+  }
+
+  /**
    * Detect and resolve collision between a shard and the circular rose window rim.
-   * Clamps inside boundary, applies soft bounce restitution, and emits visual feedback.
    * @param {SymmetryShardState} shard
-   * @returns {boolean} True when boundary contact occurred
+   * @returns {boolean}
    */
   resolveBoundaryCollision(shard) {
     const collisionR = this.getShardCollisionRadius(shard);
     const maxCenterR = Math.max(0.08, ROSE_GEOMETRY.shardBoundaryRatio - collisionR);
     const dist = Math.hypot(shard.xRatio, shard.yRatio);
-
-    if (dist < maxCenterR - 0.002) {
-      shard.touchingBoundary = false;
-      return false;
-    }
 
     if (dist < maxCenterR) {
       shard.touchingBoundary = false;
@@ -557,7 +838,6 @@ export class PhysicsWorld {
     const nx = dist > 0 ? shard.xRatio / dist : 0;
     const ny = dist > 0 ? shard.yRatio / dist : -1;
 
-    // Project back onto the valid circular track
     shard.xRatio = nx * maxCenterR;
     shard.yRatio = ny * maxCenterR;
 
@@ -565,7 +845,6 @@ export class PhysicsWorld {
     const wasTouching = shard.touchingBoundary;
     shard.touchingBoundary = true;
 
-    // Trigger bounce & rim feedback when hitting outward with meaningful speed
     if (vn > 0.04) {
       const impactSpeed = vn;
       const restitution = shard.dragging ? 0.0 : INTERACTION_CONFIG.boundaryRestitution;
@@ -603,7 +882,6 @@ export class PhysicsWorld {
         });
       }
     } else if (!shard.dragging && vn > 0) {
-      // Gently zero tiny outward creep so resting against the rim stays rock-steady
       shard.vx -= vn * nx;
       shard.vy -= vn * ny;
     }
@@ -612,12 +890,11 @@ export class PhysicsWorld {
   }
 
   /**
-   * Detect continuous swept collisions between a shard path and every monochord string.
-   * Respects exact chord horizontal endpoints and per-(shard, string) cooldown.
+   * Continuous swept collision detection between shard motion path and monochord strings.
    * @param {SymmetryShardState} shard
    * @param {number} prevX
    * @param {number} prevY
-   * @returns {MonochordStringState[]} Strings struck during this step
+   * @returns {MonochordStringState[]}
    */
   detectStringCollisions(shard, prevX, prevY) {
     const struck = [];
@@ -636,11 +913,9 @@ export class PhysicsWorld {
         contactX = prevX + (shard.xRatio - prevX) * tCross;
         hit = Math.abs(contactX) <= xHalfRatio + hitR * 0.65;
       } else {
-        // Also catch grazing contact when edge of shard touches chord while moving
         const distToLine = Math.abs(shard.yRatio - str.yRatio);
         const prevDistToLine = Math.abs(prevY - str.yRatio);
-        const movingToward = distToLine < prevDistToLine;
-        if (movingToward && distToLine <= hitR * 0.55 && Math.abs(shard.xRatio) <= xHalfRatio + hitR * 0.5) {
+        if (distToLine < prevDistToLine && distToLine <= hitR * 0.55 && Math.abs(shard.xRatio) <= xHalfRatio + hitR * 0.5) {
           hit = true;
           contactX = clamp(shard.xRatio, -xHalfRatio, xHalfRatio);
         }
@@ -651,13 +926,12 @@ export class PhysicsWorld {
       const clampedContactX = clamp(contactX, -xHalfRatio, xHalfRatio);
       const normX = xHalfRatio > 0 ? clampedContactX / xHalfRatio : 0;
       const impactSpeed = Math.max(0.18, Math.abs(shard.vy), shard.speed * 0.6);
-      const strength = clamp(0.42 + impactSpeed * 0.55, 0.42, 1.15);
+      const strength = clamp(0.45 + impactSpeed * 0.55, 0.45, 1.15);
 
       this.pluckString(str.id, strength, normX);
       shard.stringCooldowns[str.id] = INTERACTION_CONFIG.stringCollisionCooldown;
       shard.hitFlash = Math.max(shard.hitFlash, clamp(strength * 0.9, 0.5, 1.0));
 
-      // Subtle tactile resistance when gliding across a string under keyboard inertia
       if (!shard.dragging && Math.abs(shard.vy) > 0.05) {
         shard.vy *= 1 - INTERACTION_CONFIG.stringBounceFactor;
         shard.speed = Math.hypot(shard.vx, shard.vy);
@@ -693,10 +967,6 @@ export class PhysicsWorld {
     return struck;
   }
 
-  /**
-   * Append a position sample to the shard's motion trail ring buffer.
-   * @param {SymmetryShardState} shard
-   */
   pushTrailPoint(shard) {
     const last = shard.trail[shard.trail.length - 1];
     if (last && Math.hypot(shard.xRatio - last.xRatio, shard.yRatio - last.yRatio) < 0.012) {
@@ -708,16 +978,16 @@ export class PhysicsWorld {
     }
   }
 
-  /**
-   * Store a collision event and update the human-readable status label.
-   * @param {CollisionEvent} event
-   */
   recordCollision(event) {
     this.collisionCount += 1;
     this.lastCollisionTimestamp = this.elapsed;
-    this.lastCollisionLabel = event.kind === 'boundary'
-      ? `${event.shardName} · Rim`
-      : `${event.shardName} · ${event.stringLabel}`;
+    if (event.kind === 'boundary') {
+      this.lastCollisionLabel = `${event.shardName} · Rim`;
+    } else if (event.kind === 'ratio') {
+      this.lastCollisionLabel = `Ratio ${event.ratioLabel}`;
+    } else {
+      this.lastCollisionLabel = `${event.shardName} · ${event.stringLabel}`;
+    }
     this.recentCollisions.push(event);
     if (this.recentCollisions.length > 16) {
       this.recentCollisions.shift();
@@ -725,25 +995,54 @@ export class PhysicsWorld {
   }
 
   /**
-   * Pluck a monochord string by id or 0-based index.
+   * Pluck a monochord string realistically.
+   * When divided by a shard bridge, excites the plucked segment at its true
+   * shorter-length frequency (plus subtle sympathetic vibration in the other segment).
    * @param {string | number} identifier
    * @param {number} [strength]
-   * @param {number} [pluckPointX]
+   * @param {number} [pluckPointX]   -1..1 along the full chord
+   * @param {{ bothSegments?: boolean }} [options]
    * @returns {MonochordStringState | null}
    */
-  pluckString(identifier, strength = 0.85, pluckPointX = 0) {
+  pluckString(identifier, strength = 0.85, pluckPointX = 0, options = {}) {
     const str = typeof identifier === 'number'
       ? this.strings[identifier]
       : this.strings.find((s) => s.id === identifier);
     if (!str) return null;
 
     const clampedStrength = clamp(strength, 0.15, 1.2);
-    str.amplitude = INTERACTION_CONFIG.stringMaxAmplitudeRatio * clampedStrength;
-    str.phase = 0;
-    str.glow = Math.max(str.glow, clamp(clampedStrength, 0.3, 1.0));
-    str.pluckPointX = clamp(pluckPointX, -0.85, 0.85);
+    const normX = clamp(pluckPointX, -0.92, 0.92);
+    const pluckT = (normX + 1) * 0.5;
+    const maxAmp = INTERACTION_CONFIG.stringMaxAmplitudeRatio;
+
+    str.pluckPointX = normX;
     str.dragOffsetY = 0;
+    str.dragPosT = pluckT;
     str.pluckCount += 1;
+    str.glow = Math.max(str.glow, clamp(clampedStrength, 0.3, 1.0));
+
+    if (str.divisionPoint !== null) {
+      const p = str.divisionPoint;
+      if (options.bothSegments || Math.abs(pluckT - p) < 0.025) {
+        exciteSegment(str.leftSegment, clampedStrength, 0.5, maxAmp);
+        exciteSegment(str.rightSegment, clampedStrength, 0.5, maxAmp);
+      } else if (pluckT < p) {
+        const localT = clamp(pluckT / p, 0.08, 0.92);
+        exciteSegment(str.leftSegment, clampedStrength, localT, maxAmp);
+        // Gentle sympathetic excitation crossing the bridge node
+        exciteSegment(str.rightSegment, clampedStrength * 0.32, 0.48, maxAmp);
+      } else {
+        const localT = clamp((pluckT - p) / (1 - p), 0.08, 0.92);
+        exciteSegment(str.rightSegment, clampedStrength, localT, maxAmp);
+        exciteSegment(str.leftSegment, clampedStrength * 0.32, 0.48, maxAmp);
+      }
+      resetSegment(str.wholeSegment);
+    } else {
+      exciteSegment(str.wholeSegment, clampedStrength, pluckT, maxAmp);
+    }
+
+    str.amplitude = maxAmp * clampedStrength;
+    str.phase = Math.PI * 0.5;
     return str;
   }
 
@@ -766,7 +1065,7 @@ export class PhysicsWorld {
     }
 
     const { xHalfRatio } = getChordHalfSpan(best.yRatio);
-    const normX = xHalfRatio > 0 ? clamp(shard.xRatio / xHalfRatio, -1, 1) : 0;
+    const normX = xHalfRatio > 0 ? clamp(shard.xRatio / xHalfRatio, -0.9, 0.9) : 0;
     const contactX = normX * xHalfRatio;
     this.ripples.push({
       kind: 'string',
@@ -779,15 +1078,9 @@ export class PhysicsWorld {
       strength: 0.9,
       mirrored: false,
     });
-    return this.pluckString(best.id, 0.9, normX);
+    return this.pluckString(best.id, 0.9, normX, { bothSegments: best.divisionPoint !== null });
   }
 
-  /**
-   * Find the topmost shard under a normalized coordinate point.
-   * @param {number} xRatio
-   * @param {number} yRatio
-   * @returns {number} Shard index, or -1 if none
-   */
   hitTestShard(xRatio, yRatio) {
     for (let i = this.shards.length - 1; i >= 0; i -= 1) {
       const shard = this.shards[i];
@@ -799,12 +1092,6 @@ export class PhysicsWorld {
     return -1;
   }
 
-  /**
-   * Find the monochord string closest to a normalized coordinate point within threshold.
-   * @param {number} xRatio
-   * @param {number} yRatio
-   * @returns {MonochordStringState | null}
-   */
   hitTestString(xRatio, yRatio) {
     let best = null;
     let bestDist = INTERACTION_CONFIG.stringHitThresholdRatio;
@@ -822,16 +1109,9 @@ export class PhysicsWorld {
     return best;
   }
 
-  /**
-   * Update hover flags for shards and strings based on normalized pointer position.
-   * @param {number} xRatio
-   * @param {number} yRatio
-   * @param {boolean} inside
-   */
   updateHover(xRatio, yRatio, inside) {
     for (const shard of this.shards) shard.hovered = false;
     for (const str of this.strings) str.hovered = false;
-
     if (!inside) return;
 
     const shardIdx = this.hitTestShard(xRatio, yRatio);
@@ -841,15 +1121,9 @@ export class PhysicsWorld {
     }
 
     const str = this.hitTestString(xRatio, yRatio);
-    if (str) {
-      str.hovered = true;
-    }
+    if (str) str.hovered = true;
   }
 
-  /**
-   * Fixed-timestep simulation pump.
-   * @param {number} dtSeconds
-   */
   step(dtSeconds) {
     const clampedDt = clamp(dtSeconds, 0, APP_CONFIG.maxFrameDeltaSeconds);
     this.accumulator += clampedDt;
@@ -860,38 +1134,26 @@ export class PhysicsWorld {
     }
   }
 
-  /**
-   * Single deterministic physics step:
-   * - Integrates smooth mouse-drag spring follow & keyboard velocity inertia
-   * - Detects & resolves window boundary collisions and swept string collisions
-   * - Decays motion trails, hit flashes, ripples, and string standing waves
-   * @param {number} dt
-   */
   fixedStep(dt) {
     this.elapsed += dt;
 
-    const waveDecay = Math.exp(-INTERACTION_CONFIG.stringDamping * dt);
-    const glowDecay = Math.exp(-3.4 * dt);
     const shardDrag = Math.exp(-INTERACTION_CONFIG.shardDamping * dt);
     const flashDecay = Math.exp(-5.0 * dt);
 
-    // 1. Update shards (smooth motion, trails, cooldowns, collisions)
+    // 1. Update shards (smooth motion, boundary collisions, trails)
     this.shards.forEach((shard, idx) => {
       shard.prevXRatio = shard.xRatio;
       shard.prevYRatio = shard.yRatio;
 
-      // Cooldown timers for string re-collision
       for (const strId of Object.keys(shard.stringCooldowns)) {
         shard.stringCooldowns[strId] = Math.max(0, shard.stringCooldowns[strId] - dt);
       }
 
       if (shard.dragging) {
-        // Silky spring-damped tracking toward mouse target
         const dx = shard.targetXRatio - shard.xRatio;
         const dy = shard.targetYRatio - shard.yRatio;
-        const stiffness = INTERACTION_CONFIG.shardDragStiffness;
-        let desiredVx = dx * stiffness;
-        let desiredVy = dy * stiffness;
+        let desiredVx = dx * INTERACTION_CONFIG.shardDragStiffness;
+        let desiredVy = dy * INTERACTION_CONFIG.shardDragStiffness;
         const desiredSpeed = Math.hypot(desiredVx, desiredVy);
         if (desiredSpeed > INTERACTION_CONFIG.shardDragMaxSpeed) {
           const s = INTERACTION_CONFIG.shardDragMaxSpeed / desiredSpeed;
@@ -904,7 +1166,6 @@ export class PhysicsWorld {
         idx === this.selectedShardIndex &&
         (this.keyboardInput.x !== 0 || this.keyboardInput.y !== 0)
       ) {
-        // Smooth keyboard acceleration toward target speed
         shard.vx += this.keyboardInput.x * INTERACTION_CONFIG.shardAccel * dt;
         shard.vy += this.keyboardInput.y * INTERACTION_CONFIG.shardAccel * dt;
         const spd = Math.hypot(shard.vx, shard.vy);
@@ -914,26 +1175,22 @@ export class PhysicsWorld {
           shard.vy *= s;
         }
       } else {
-        // Smooth exponential deceleration (inertia glide to rest)
         shard.vx *= shardDrag;
         shard.vy *= shardDrag;
         if (Math.abs(shard.vx) < 0.002) shard.vx = 0;
         if (Math.abs(shard.vy) < 0.002) shard.vy = 0;
       }
 
-      // Integrate position
       shard.xRatio += shard.vx * dt;
       shard.yRatio += shard.vy * dt;
       shard.speed = Math.hypot(shard.vx, shard.vy);
       shard.isMoving = shard.speed > 0.02;
 
-      // Resolve collisions with circular rose window rim & monochord strings
       this.resolveBoundaryCollision(shard);
       if (shard.xRatio !== shard.prevXRatio || shard.yRatio !== shard.prevYRatio) {
         this.detectStringCollisions(shard, shard.prevXRatio, shard.prevYRatio);
       }
 
-      // Update motion trail
       for (let t = shard.trail.length - 1; t >= 0; t -= 1) {
         shard.trail[t].age += dt;
         if (shard.trail[t].age > 0.34) {
@@ -944,32 +1201,34 @@ export class PhysicsWorld {
         this.pushTrailPoint(shard);
       }
 
-      // Decay flashes
       shard.hitFlash = shard.hitFlash > 0.005 ? shard.hitFlash * flashDecay : 0;
       shard.boundaryFlash = shard.boundaryFlash > 0.005 ? shard.boundaryFlash * flashDecay : 0;
     });
 
-    // 2. Decay overall boundary rim highlight
+    // 2. Refresh shard-to-string division bridges & exact ratio detection
+    this.updateStringDivisions();
+
+    // 3. Decay rim highlight
     this.boundaryGlow = this.boundaryGlow > 0.004 ? this.boundaryGlow * Math.exp(-3.8 * dt) : 0;
 
-    // 3. Decay monochord string standing waves & glow
+    // 4. Advance realistic multi-harmonic waves on every string segment
     for (const str of this.strings) {
-      if (str.amplitude > 0.00025) {
-        str.phase += str.visualHz * TWO_PI * dt;
-        str.amplitude *= waveDecay;
+      if (str.divisionPoint !== null) {
+        const leftSum = stepSegment(str.leftSegment, str.visualHz, str.divisionPoint, dt);
+        const rightSum = stepSegment(str.rightSegment, str.visualHz, 1 - str.divisionPoint, dt);
+        str.amplitude = Math.max(leftSum, rightSum);
+        str.phase = str.leftSegment.modes[0].phase;
+        str.glow = Math.max(str.leftSegment.glow, str.rightSegment.glow);
       } else {
-        str.amplitude = 0;
-        str.phase = 0;
+        str.amplitude = stepSegment(str.wholeSegment, str.visualHz, 1.0, dt);
+        str.phase = str.wholeSegment.modes[0].phase;
+        str.glow = str.wholeSegment.glow;
       }
 
-      if (str.glow > 0.002) {
-        str.glow *= glowDecay;
-      } else {
-        str.glow = 0;
-      }
+      str.ratioLockFlash = str.ratioLockFlash > 0.004 ? str.ratioLockFlash * Math.exp(-2.8 * dt) : 0;
     }
 
-    // 4. Advance & expire collision ripples
+    // 5. Advance & expire collision / ratio-lock ripples
     for (let i = this.ripples.length - 1; i >= 0; i -= 1) {
       this.ripples[i].age += dt;
       if (this.ripples[i].age >= this.ripples[i].duration) {
@@ -979,20 +1238,18 @@ export class PhysicsWorld {
   }
 
   /**
-   * Check whether a viewport point lies inside the rose window glass radius.
-   * @param {number} x
-   * @param {number} y
-   * @returns {boolean}
+   * Collect all strings currently locked onto an exact harmonic ratio.
+   * @returns {MonochordStringState[]}
    */
+  getExactRatioStrings() {
+    return this.strings.filter((s) => s.detectedRatio?.isExact);
+  }
+
   isInsideWindow(x, y) {
     const polar = cartesianToPolar(x, y, this.bounds);
     return polar.radiusNormalized <= ROSE_GEOMETRY.outerRimRatio;
   }
 
-  /**
-   * Count how many strings are currently vibrating.
-   * @returns {number}
-   */
   getActiveStringCount() {
     let count = 0;
     for (const str of this.strings) {
@@ -1001,9 +1258,14 @@ export class PhysicsWorld {
     return count;
   }
 
-  /**
-   * Reset physics state, strings, shards, collisions, and symmetry order to defaults.
-   */
+  getDividedStringCount() {
+    let count = 0;
+    for (const str of this.strings) {
+      if (str.divisionPoint !== null) count += 1;
+    }
+    return count;
+  }
+
   reset() {
     this.accumulator = 0;
     this.elapsed = 0;

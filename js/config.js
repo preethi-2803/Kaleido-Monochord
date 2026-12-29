@@ -126,9 +126,34 @@ export const INTERACTION_CONFIG = Object.freeze({
 
   shardRotationWheelStep: Math.PI / 18, // 10 deg per mouse wheel notch
   stringHitThresholdRatio: 0.048, // Normalized hit distance for hovering/clicking a string
-  stringMaxAmplitudeRatio: 0.055, // Peak visual wave displacement relative to R
-  stringDamping: 2.6, // Exponential decay factor for vibration
+  stringMaxAmplitudeRatio: 0.062, // Peak visual wave displacement relative to R
+  stringDamping: 2.05, // Exponential decay factor for fundamental mode
+  stringHarmonicCount: 4, // Fundamental + 3 overtones for realistic motion
+  stringOvertoneDampingStep: 0.85, // Higher harmonics decay faster per mode
+  bridgeAttachThresholdRatio: 0.056, // Vertical proximity for shard to act as string bridge
+  bridgeReleaseThresholdRatio: 0.095, // Vertical hysteresis distance to release bridge cleanly
+  bridgeMinDivision: 0.14, // Prevent degenerate tiny segment lengths
+  bridgeMaxDivision: 0.86,
+  ratioSnapTolerance: 0.018, // Normalized tolerance for exact harmonic ratio detection
 });
+
+/**
+ * Canonical harmonic monochord division points (p = left length / total length).
+ * Segment ratio is left:right; intervalName refers to the larger segment vs. open string.
+ */
+export const HARMONIC_DIVISIONS = Object.freeze([
+  Object.freeze({ p: 1 / 2, segRatio: '1:1', interval: 'Octave', pitchRatio: '2:1' }),
+  Object.freeze({ p: 2 / 3, segRatio: '2:1', interval: 'Fifth', pitchRatio: '3:2' }),
+  Object.freeze({ p: 1 / 3, segRatio: '1:2', interval: 'Fifth', pitchRatio: '3:2' }),
+  Object.freeze({ p: 3 / 4, segRatio: '3:1', interval: 'Fourth', pitchRatio: '4:3' }),
+  Object.freeze({ p: 1 / 4, segRatio: '1:3', interval: 'Fourth', pitchRatio: '4:3' }),
+  Object.freeze({ p: 3 / 5, segRatio: '3:2', interval: 'Major 6th', pitchRatio: '5:3' }),
+  Object.freeze({ p: 2 / 5, segRatio: '2:3', interval: 'Major 6th', pitchRatio: '5:3' }),
+  Object.freeze({ p: 4 / 5, segRatio: '4:1', interval: 'Major 3rd', pitchRatio: '5:4' }),
+  Object.freeze({ p: 1 / 5, segRatio: '1:4', interval: 'Major 3rd', pitchRatio: '5:4' }),
+  Object.freeze({ p: 5 / 6, segRatio: '5:1', interval: 'Minor 3rd', pitchRatio: '6:5' }),
+  Object.freeze({ p: 1 / 6, segRatio: '1:5', interval: 'Minor 3rd', pitchRatio: '6:5' }),
+]);
 
 /**
  * Default shortcut bindings mapped to descriptive actions.
