@@ -954,21 +954,29 @@ export class SceneRenderer {
       ctx.globalAlpha = 1;
     }
 
-    // Soft resonance glow behind vibrating / hovered / ratio-locked segment
+    // Multi-layered resonance glow behind vibrating / hovered / ratio-locked segment
     if (isVibrating || hovered || seg.glow > 0.01 || ratioLockFlash > 0.02) {
-      const glowStrength = Math.max(seg.glow, hovered ? 0.35 : 0, ratioLockFlash * 0.85);
+      const glowStrength = Math.max(seg.glow, hovered ? 0.38 : 0, ratioLockFlash * 0.9);
+      const glowColor = ratioLockFlash > 0.2 ? '#ffe59c' : color;
       traceLivePath();
-      ctx.strokeStyle = ratioLockFlash > 0.2 ? '#ffe59c' : color;
-      ctx.globalAlpha = 0.22 + glowStrength * 0.48;
-      ctx.lineWidth = Math.max(5, radius * (0.017 + glowStrength * 0.02));
+      ctx.save();
+      ctx.globalCompositeOperation = 'screen';
       ctx.lineCap = 'round';
+      // Wide soft atmospheric bloom halo
+      ctx.strokeStyle = glowColor;
+      ctx.globalAlpha = 0.14 + glowStrength * 0.26;
+      ctx.lineWidth = Math.max(9, radius * (0.028 + glowStrength * 0.028));
       ctx.stroke();
-      ctx.globalAlpha = 1;
+      // Tighter luminous inner halo
+      ctx.globalAlpha = 0.26 + glowStrength * 0.44;
+      ctx.lineWidth = Math.max(4.8, radius * (0.015 + glowStrength * 0.018));
+      ctx.stroke();
+      ctx.restore();
     }
 
     // Dark backing stroke for crisp contrast over stained glass panes
     traceLivePath();
-    ctx.strokeStyle = 'rgba(7, 8, 14, 0.8)';
+    ctx.strokeStyle = 'rgba(7, 8, 14, 0.82)';
     ctx.lineWidth = Math.max(3.1, radius * 0.0102);
     ctx.lineCap = 'round';
     ctx.stroke();
@@ -978,6 +986,14 @@ export class SceneRenderer {
     ctx.strokeStyle = isVibrating || hovered || ratioLockFlash > 0.15 ? '#fff8e4' : color;
     ctx.lineWidth = Math.max(1.5, radius * (isVibrating || hovered ? 0.0056 : 0.0044));
     ctx.stroke();
+
+    // Crisp hot specular inner filament along vibrating / hovered strings
+    if (isVibrating || hovered || ratioLockFlash > 0.15) {
+      traceLivePath();
+      ctx.strokeStyle = 'rgba(255, 255, 250, 0.72)';
+      ctx.lineWidth = Math.max(0.75, radius * 0.0021);
+      ctx.stroke();
+    }
 
     // Soft glowing glass caustic bloom & traveling shimmer bead along vibrating segments
     if (isVibrating && !reducedMotion) {
@@ -1412,20 +1428,21 @@ export class SceneRenderer {
     ctx.save();
     ctx.translate(x, y);
 
-    if (flags.isPrimary && (flags.isMoving || flags.hitFlash > 0.05 || flags.boundaryFlash > 0.05 || flags.isDividing)) {
-      const auraR = sizePx * (1.75 + flags.speedRatio * 0.45 + flags.hitFlash * 0.55);
+    if (flags.isPrimary && (flags.isSelected || flags.isMoving || flags.hitFlash > 0.05 || flags.boundaryFlash > 0.05 || flags.isDividing)) {
+      const auraR = sizePx * (1.72 + flags.speedRatio * 0.45 + flags.hitFlash * 0.55 + (flags.isSelected ? 0.14 : 0));
       const aura = ctx.createRadialGradient(0, 0, sizePx * 0.15, 0, 0, auraR);
       const strength = clamp(
-        0.16 + flags.speedRatio * 0.24 + flags.hitFlash * 0.4 + (flags.isDividing ? 0.14 : 0),
+        (flags.isSelected ? 0.18 : 0.12) + flags.speedRatio * 0.24 + flags.hitFlash * 0.4 + (flags.isDividing ? 0.16 : 0),
         0,
-        0.75
+        0.78
       );
       aura.addColorStop(0, flags.hitFlash > 0.25 || flags.isDividing
-        ? `rgba(255, 240, 195, ${strength.toFixed(3)})`
+        ? `rgba(255, 242, 200, ${strength.toFixed(3)})`
         : tone.core);
       aura.addColorStop(1, 'rgba(0, 0, 0, 0)');
       ctx.save();
-      ctx.globalAlpha = strength * 0.85;
+      ctx.globalCompositeOperation = 'screen';
+      ctx.globalAlpha = strength * 0.88;
       ctx.fillStyle = aura;
       ctx.beginPath();
       ctx.arc(0, 0, auraR, 0, TWO_PI);
@@ -1514,28 +1531,92 @@ export class SceneRenderer {
     ctx.shadowColor = 'transparent';
     ctx.shadowBlur = 0;
 
+    // Four-facet cut stained-glass jewel shading for rich crystal depth
+    // Upper-left (brightest key light)
+    ctx.beginPath();
+    ctx.moveTo(0, -h);
+    ctx.lineTo(0, 0);
+    ctx.lineTo(-w, 0);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(255, 250, 232, 0.36)';
+    ctx.fill();
+
+    // Upper-right (soft secondary highlight)
+    ctx.beginPath();
+    ctx.moveTo(0, -h);
+    ctx.lineTo(w, 0);
+    ctx.lineTo(0, 0);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(255, 244, 212, 0.14)';
+    ctx.fill();
+
+    // Lower-right (deep beveled shadow facet)
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(w, 0);
+    ctx.lineTo(0, h);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(8, 10, 20, 0.28)';
+    ctx.fill();
+
+    // Lower-left (subtle cool shadow bevel)
+    ctx.beginPath();
+    ctx.moveTo(-w, 0);
+    ctx.lineTo(0, 0);
+    ctx.lineTo(0, h);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(12, 16, 30, 0.14)';
+    ctx.fill();
+
+    // Re-trace outer diamond outline for lead came
+    ctx.beginPath();
+    ctx.moveTo(0, -h);
+    ctx.lineTo(w, 0);
+    ctx.lineTo(0, h);
+    ctx.lineTo(-w, 0);
+    ctx.closePath();
+
     ctx.lineWidth = Math.max(1.4, sizePx * (flags.isPrimary ? 0.095 : 0.07));
     ctx.strokeStyle = flags.isPrimary && (flags.isSelected || flags.isDividing || flags.hitFlash > 0.2)
       ? '#f5dca2'
       : THEME.leadCame;
     ctx.stroke();
 
+    // Fine internal facet came ribs
     ctx.beginPath();
     ctx.moveTo(0, -h);
     ctx.lineTo(0, h);
     ctx.moveTo(-w, 0);
     ctx.lineTo(w, 0);
     ctx.lineWidth = Math.max(0.8, sizePx * 0.042);
-    ctx.strokeStyle = 'rgba(9, 10, 16, 0.55)';
+    ctx.strokeStyle = 'rgba(9, 10, 16, 0.52)';
     ctx.stroke();
 
+    // Crisp specular ridge highlight along upper-left crystal facet
     ctx.beginPath();
-    ctx.moveTo(0, -h * 0.78);
-    ctx.lineTo(-w * 0.42, -h * 0.06);
-    ctx.lineTo(0, -h * 0.14);
+    ctx.moveTo(0, -h * 0.80);
+    ctx.lineTo(-w * 0.44, -h * 0.07);
+    ctx.lineTo(0, -h * 0.15);
     ctx.closePath();
-    ctx.fillStyle = 'rgba(255, 252, 240, 0.42)';
+    ctx.fillStyle = 'rgba(255, 253, 244, 0.52)';
     ctx.fill();
+
+    // Tiny apex star-glint on primary active / dividing / selected shards
+    if (flags.isPrimary && (flags.isSelected || flags.isDividing || flags.isHovered || flags.hitFlash > 0.15)) {
+      const glintR = Math.max(1.8, sizePx * (0.20 + Math.max(0, breath) * 0.04));
+      ctx.save();
+      ctx.translate(0, -h * 0.72);
+      ctx.strokeStyle = 'rgba(255, 252, 236, 0.92)';
+      ctx.lineWidth = Math.max(0.9, sizePx * 0.048);
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-glintR, 0);
+      ctx.lineTo(glintR, 0);
+      ctx.moveTo(0, -glintR);
+      ctx.lineTo(0, glintR);
+      ctx.stroke();
+      ctx.restore();
+    }
 
     ctx.restore();
   }

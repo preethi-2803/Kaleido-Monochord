@@ -7,6 +7,36 @@
 import { ROSE_GEOMETRY, THEME } from '../config.js';
 
 const TWO_PI = Math.PI * 2;
+const AMBIENT_PARTICLE_COUNT = 26;
+
+/**
+ * Generate a deterministic fixed pool of subtle drifting stained-glass dust motes.
+ * Zero allocations during animation frames.
+ */
+function createAmbientParticles() {
+  let state = 13379;
+  const rand = () => {
+    state = (1664525 * state + 1013904223) >>> 0;
+    return state / 0xffffffff;
+  };
+  const palette = ['#ffe7a8', '#8adcf8', '#c8a8ff', '#ffd0d8', '#98f5d2'];
+  const list = [];
+  for (let i = 0; i < AMBIENT_PARTICLE_COUNT; i += 1) {
+    list.push({
+      baseAngle: rand() * TWO_PI,
+      radiusNorm: 0.14 + rand() * 0.92,
+      sizePx: 0.9 + rand() * 1.9,
+      driftSpeed: 0.028 + rand() * 0.055,
+      bobAmp: 0.015 + rand() * 0.032,
+      bobSpeed: 0.45 + rand() * 0.85,
+      twinkleSpeed: 0.7 + rand() * 1.4,
+      phase: rand() * TWO_PI,
+      baseAlpha: 0.16 + rand() * 0.24,
+      color: palette[i % palette.length],
+    });
+  }
+  return list;
+}
 
 export class RoseWindowRenderer {
   /**
@@ -21,6 +51,7 @@ export class RoseWindowRenderer {
     this.cacheDpr = 1;
     /** @type {'calm' | 'simple' | 'ornate'} */
     this.layout = 'ornate';
+    this.ambientParticles = createAmbientParticles();
   }
 
   /**
@@ -227,10 +258,29 @@ export class RoseWindowRenderer {
       centerY,
       radius * 1.48
     );
-    halo.addColorStop(0, 'rgba(94, 143, 255, 0.14)');
-    halo.addColorStop(0.45, 'rgba(148, 86, 198, 0.07)');
+    halo.addColorStop(0, 'rgba(94, 143, 255, 0.16)');
+    halo.addColorStop(0.45, 'rgba(148, 86, 198, 0.08)');
     halo.addColorStop(1, 'rgba(0, 0, 0, 0)');
     ctx.fillStyle = halo;
+    ctx.fillRect(0, 0, width, height);
+
+    // Subtle complementary sapphire/rose wall bounce pools framing the window
+    const leftPool = ctx.createRadialGradient(
+      centerX - radius * 0.85, centerY - radius * 0.25, 0,
+      centerX - radius * 0.85, centerY - radius * 0.25, radius * 0.72
+    );
+    leftPool.addColorStop(0, 'rgba(64, 165, 232, 0.09)');
+    leftPool.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = leftPool;
+    ctx.fillRect(0, 0, width, height);
+
+    const rightPool = ctx.createRadialGradient(
+      centerX + radius * 0.85, centerY + radius * 0.25, 0,
+      centerX + radius * 0.85, centerY + radius * 0.25, radius * 0.72
+    );
+    rightPool.addColorStop(0, 'rgba(232, 132, 94, 0.08)');
+    rightPool.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = rightPool;
     ctx.fillRect(0, 0, width, height);
   }
 
@@ -284,6 +334,15 @@ export class RoseWindowRenderer {
     ctx.beginPath();
     ctx.arc(centerX, centerY, rimRadius, 0, TWO_PI);
     ctx.fill();
+
+    // Subtle warm cathedral light bevel kissing the inner carved stone lip
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(centerX, centerY, rimRadius + Math.max(1.5, radius * 0.008), 0, TWO_PI);
+    ctx.lineWidth = Math.max(1, radius * 0.0045);
+    ctx.strokeStyle = 'rgba(242, 214, 152, 0.16)';
+    ctx.stroke();
+    ctx.restore();
   }
 
   /**
@@ -455,7 +514,15 @@ export class RoseWindowRenderer {
       ctx.moveTo(-halfWidthBelly * 0.25, rOuter * 0.95);
       ctx.quadraticCurveTo(0, rOuter * 0.985, halfWidthBelly * 0.25, rOuter * 0.95);
       ctx.lineWidth = Math.max(0.8, radius * 0.003);
-      ctx.strokeStyle = 'rgba(255, 248, 224, 0.35)';
+      ctx.strokeStyle = 'rgba(255, 248, 224, 0.42)';
+      ctx.stroke();
+
+      // Delicate side bevel sheen catching cathedral backlighting
+      ctx.beginPath();
+      ctx.moveTo(halfWidthBelly * 0.88, rOuter * 0.89);
+      ctx.quadraticCurveTo(halfWidthBelly * 0.92, yMid * 0.98, halfWidthBase * 0.86, rInner * 1.06);
+      ctx.lineWidth = Math.max(0.7, radius * 0.0024);
+      ctx.strokeStyle = 'rgba(255, 245, 214, 0.18)';
       ctx.stroke();
 
       ctx.restore();
@@ -676,7 +743,7 @@ export class RoseWindowRenderer {
 
     // Delicate 6-point compass motif inside the oculus
     ctx.save();
-    ctx.strokeStyle = 'rgba(255, 248, 224, 0.5)';
+    ctx.strokeStyle = 'rgba(255, 248, 224, 0.56)';
     ctx.lineWidth = Math.max(0.8, radius * 0.003);
     for (let i = 0; i < 6; i += 1) {
       const a = (i / 6) * TWO_PI;
@@ -685,34 +752,72 @@ export class RoseWindowRenderer {
       ctx.lineTo(centerX + Math.cos(a) * (innerR * 0.88), centerY + Math.sin(a) * (innerR * 0.88));
       ctx.stroke();
     }
+    // Inner golden filigree ring & upper specular glass crescent
+    ctx.beginPath();
+    ctx.arc(centerX, centerY, innerR * 0.54, 0, TWO_PI);
+    ctx.strokeStyle = 'rgba(255, 236, 178, 0.42)';
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(centerX, centerY, innerR * 0.78, Math.PI * 1.12, Math.PI * 1.72);
+    ctx.lineWidth = Math.max(1.1, radius * 0.0046);
+    ctx.strokeStyle = 'rgba(255, 252, 238, 0.45)';
+    ctx.stroke();
     ctx.restore();
   }
 
   /**
-   * Apply subtle mottled cathedral glass texture strictly clipped to the rose circle.
+   * Apply subtle mottled cathedral glass texture + recessed inner shadow bevel
+   * strictly clipped to the rose circle.
    * @param {CanvasRenderingContext2D} ctx
    * @param {import('../physics/physics.js').RoseBounds} bounds
    */
   drawGlassTextureOverlay(ctx, bounds) {
     const glassTex = this.assets.getTexture('glassGrain');
-    if (!glassTex) return;
-
-    const pattern = ctx.createPattern(glassTex, 'repeat');
-    if (!pattern) return;
+    const clipR = bounds.radius * ROSE_GEOMETRY.outerBorderOuterRatio;
 
     ctx.save();
     ctx.beginPath();
-    ctx.arc(bounds.centerX, bounds.centerY, bounds.radius * ROSE_GEOMETRY.outerBorderOuterRatio, 0, TWO_PI);
+    ctx.arc(bounds.centerX, bounds.centerY, clipR, 0, TWO_PI);
     ctx.clip();
-    ctx.globalCompositeOperation = 'overlay';
-    ctx.globalAlpha = 0.5;
-    ctx.fillStyle = pattern;
+
+    if (glassTex) {
+      const pattern = ctx.createPattern(glassTex, 'repeat');
+      if (pattern) {
+        ctx.globalCompositeOperation = 'overlay';
+        ctx.globalAlpha = 0.58;
+        ctx.fillStyle = pattern;
+        ctx.fillRect(
+          bounds.centerX - bounds.radius,
+          bounds.centerY - bounds.radius,
+          bounds.radius * 2,
+          bounds.radius * 2
+        );
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.globalAlpha = 1;
+      }
+    }
+
+    // Recessed perimeter vignette lending rich domed glass depth across all layouts
+    const depthVignette = ctx.createRadialGradient(
+      bounds.centerX,
+      bounds.centerY,
+      clipR * 0.58,
+      bounds.centerX,
+      bounds.centerY,
+      clipR
+    );
+    depthVignette.addColorStop(0, 'rgba(255, 248, 224, 0.04)');
+    depthVignette.addColorStop(0.75, 'rgba(0, 0, 0, 0)');
+    depthVignette.addColorStop(1, 'rgba(6, 8, 16, 0.34)');
+    ctx.fillStyle = depthVignette;
     ctx.fillRect(
       bounds.centerX - bounds.radius,
       bounds.centerY - bounds.radius,
       bounds.radius * 2,
       bounds.radius * 2
     );
+
     ctx.restore();
   }
 
@@ -790,6 +895,23 @@ export class RoseWindowRenderer {
       caustGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
       ctx.fillStyle = caustGrad;
       ctx.fillRect(centerX - radius, centerY - radius, radius * 2, radius * 2);
+
+      // Slowly rotating subtle stained-glass light shafts (god rays)
+      ctx.save();
+      ctx.translate(centerX, centerY);
+      ctx.rotate(timeSeconds * 0.032);
+      const rayAlpha = 0.032 + energy * 0.042;
+      ctx.fillStyle = `rgba(255, 242, 206, ${rayAlpha.toFixed(3)})`;
+      for (let i = 0; i < 4; i += 1) {
+        const a = (i / 4) * TWO_PI;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(Math.cos(a - 0.09) * glassRadius, Math.sin(a - 0.09) * glassRadius);
+        ctx.lineTo(Math.cos(a + 0.09) * glassRadius, Math.sin(a + 0.09) * glassRadius);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
     }
 
     // Soft pointer-reactive glass illumination (purely atmospheric hover light)
@@ -800,16 +922,59 @@ export class RoseWindowRenderer {
         0,
         pointer.x,
         pointer.y,
-        radius * 0.34
+        radius * 0.36
       );
-      const strength = pointer.primaryDown ? 0.24 : 0.14;
-      pGlow.addColorStop(0, `rgba(255, 242, 204, ${strength})`);
-      pGlow.addColorStop(0.45, `rgba(145, 195, 255, ${(strength * 0.4).toFixed(3)})`);
+      const strength = pointer.primaryDown ? 0.26 : 0.16;
+      pGlow.addColorStop(0, `rgba(255, 244, 210, ${strength})`);
+      pGlow.addColorStop(0.45, `rgba(145, 195, 255, ${(strength * 0.42).toFixed(3)})`);
       pGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
       ctx.fillStyle = pGlow;
       ctx.fillRect(centerX - radius, centerY - radius, radius * 2, radius * 2);
     }
 
+    ctx.restore();
+
+    // Subtle drifting background stained-glass dust motes across the window
+    this.drawAmbientParticles(ctx, bounds, timeSeconds, reducedMotion, energy);
+  }
+
+  /**
+   * Render a fixed pool of gentle floating cathedral light/dust motes.
+   * Calm & atmospheric, reacting softly to harmonic string energy.
+   * @param {CanvasRenderingContext2D} ctx
+   * @param {import('../physics/physics.js').RoseBounds} bounds
+   * @param {number} timeSeconds
+   * @param {boolean} reducedMotion
+   * @param {number} harmonicEnergy
+   */
+  drawAmbientParticles(ctx, bounds, timeSeconds, reducedMotion, harmonicEnergy = 0) {
+    const { centerX, centerY, radius } = bounds;
+    const t = reducedMotion ? 0 : timeSeconds;
+    const energyBoost = Math.min(1, Math.max(0, harmonicEnergy)) * 0.24;
+
+    ctx.save();
+    for (const p of this.ambientParticles) {
+      const angle = p.baseAngle + t * p.driftSpeed;
+      const dist = radius * (p.radiusNorm + (reducedMotion ? 0 : Math.sin(t * p.bobSpeed + p.phase) * p.bobAmp));
+      const x = centerX + Math.cos(angle) * dist;
+      const y = centerY + Math.sin(angle) * dist;
+      const twinkle = reducedMotion ? 0.65 : 0.55 + 0.45 * Math.sin(t * p.twinkleSpeed + p.phase);
+      const alpha = Math.min(0.68, (p.baseAlpha + energyBoost) * twinkle);
+      const r = p.sizePx * (1 + energyBoost * 0.6);
+
+      // Soft halo around each mote
+      ctx.globalAlpha = alpha * 0.35;
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.arc(x, y, r * 2.5, 0, TWO_PI);
+      ctx.fill();
+
+      // Crisp luminous core
+      ctx.globalAlpha = alpha;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, TWO_PI);
+      ctx.fill();
+    }
     ctx.restore();
   }
 

@@ -57,7 +57,8 @@ export class AssetManager {
   }
 
   /**
-   * Pre-generate a subtle cathedral glass mottling pattern for authentic light variation.
+   * Pre-generate a rich cathedral glass texture (mottled tint blobs, antique
+   * hand-blown striations, tiny trapped air bubbles, and mineral seed specks).
    * Lightweight (128x128) and reusable via CanvasPattern.
    */
   generateGlassTexture() {
@@ -72,14 +73,14 @@ export class AssetManager {
     const rng = createSeededRng(4207);
     ctx.clearRect(0, 0, size, size);
 
-    // Soft glass ripples / mottled tint blobs
-    for (let i = 0; i < 64; i += 1) {
+    // 1. Soft mottled glass tint blobs
+    for (let i = 0; i < 68; i += 1) {
       const x = rng() * size;
       const y = rng() * size;
-      const radius = 8 + rng() * 20;
-      const isLight = rng() > 0.45;
+      const radius = 8 + rng() * 22;
+      const isLight = rng() > 0.44;
       const grad = ctx.createRadialGradient(x, y, 0, x, y, radius);
-      grad.addColorStop(0, isLight ? 'rgba(255, 250, 235, 0.08)' : 'rgba(8, 10, 18, 0.09)');
+      grad.addColorStop(0, isLight ? 'rgba(255, 250, 232, 0.09)' : 'rgba(6, 8, 16, 0.11)');
       grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
       ctx.fillStyle = grad;
       ctx.beginPath();
@@ -87,11 +88,39 @@ export class AssetManager {
       ctx.fill();
     }
 
-    // Fine mineral seed specks
-    for (let i = 0; i < 90; i += 1) {
+    // 2. Delicate antique slumped-glass striations / flow ribbons
+    ctx.lineCap = 'round';
+    for (let i = 0; i < 18; i += 1) {
+      const y0 = rng() * size;
+      const amp = 4 + rng() * 9;
+      const isHighlight = rng() > 0.42;
+      ctx.strokeStyle = isHighlight
+        ? `rgba(255, 248, 224, ${(0.03 + rng() * 0.04).toFixed(3)})`
+        : `rgba(8, 12, 24, ${(0.035 + rng() * 0.045).toFixed(3)})`;
+      ctx.lineWidth = 0.8 + rng() * 1.4;
+      ctx.beginPath();
+      ctx.moveTo(0, y0);
+      ctx.quadraticCurveTo(size * 0.5, y0 + (rng() > 0.5 ? amp : -amp), size, y0 + (rng() - 0.5) * amp);
+      ctx.stroke();
+    }
+
+    // 3. Tiny trapped cathedral-glass air bubbles
+    for (let i = 0; i < 24; i += 1) {
       const x = rng() * size;
       const y = rng() * size;
-      const alpha = 0.02 + rng() * 0.05;
+      const r = 0.9 + rng() * 1.9;
+      ctx.strokeStyle = `rgba(255, 252, 238, ${(0.05 + rng() * 0.06).toFixed(3)})`;
+      ctx.lineWidth = 0.65;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // 4. Fine mineral seed specks
+    for (let i = 0; i < 110; i += 1) {
+      const x = rng() * size;
+      const y = rng() * size;
+      const alpha = 0.02 + rng() * 0.055;
       ctx.fillStyle = `rgba(255, 255, 255, ${alpha.toFixed(3)})`;
       ctx.fillRect(x, y, 1.2, 1.2);
     }
@@ -100,7 +129,7 @@ export class AssetManager {
   }
 
   /**
-   * Pre-generate a subtle dark stone speckle texture for the surrounding cathedral wall.
+   * Pre-generate a subtle carved dark stone speckle & chisel texture for the cathedral wall.
    */
   generateStoneTexture() {
     if (typeof document === 'undefined') return;
@@ -115,17 +144,30 @@ export class AssetManager {
     ctx.fillStyle = THEME.cathedralDark;
     ctx.fillRect(0, 0, size, size);
 
-    for (let i = 0; i < 320; i += 1) {
+    for (let i = 0; i < 340; i += 1) {
       const x = rng() * size;
       const y = rng() * size;
-      const r = 0.6 + rng() * 1.4;
-      const alpha = 0.02 + rng() * 0.04;
-      ctx.fillStyle = rng() > 0.5
-        ? `rgba(180, 188, 214, ${alpha.toFixed(3)})`
-        : `rgba(0, 0, 0, ${(alpha * 1.8).toFixed(3)})`;
+      const r = 0.6 + rng() * 1.5;
+      const alpha = 0.02 + rng() * 0.045;
+      ctx.fillStyle = rng() > 0.48
+        ? `rgba(186, 192, 218, ${alpha.toFixed(3)})`
+        : `rgba(0, 0, 0, ${(alpha * 1.85).toFixed(3)})`;
       ctx.beginPath();
       ctx.arc(x, y, r, 0, Math.PI * 2);
       ctx.fill();
+    }
+
+    // Subtle limestone chisel grain strokes
+    for (let i = 0; i < 16; i += 1) {
+      const x = rng() * size;
+      const y = rng() * size;
+      const len = 10 + rng() * 20;
+      ctx.strokeStyle = 'rgba(215, 210, 195, 0.024)';
+      ctx.lineWidth = 0.8;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + len, y + (rng() - 0.5) * 3);
+      ctx.stroke();
     }
 
     this.textures.set('stoneGrain', canvas);
