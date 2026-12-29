@@ -96,6 +96,7 @@ export class UIManager {
 
       // Main menu, How to Play & Settings overlays
       mainMenuOverlay: document.getElementById('main-menu-overlay'),
+      menuProgress: document.getElementById('menu-progress'),
       btnMenuPlay: document.getElementById('btn-menu-play'),
       btnMenuLevels: document.getElementById('btn-menu-levels'),
       btnMenuHowTo: document.getElementById('btn-menu-howto'),
@@ -147,8 +148,12 @@ export class UIManager {
       victoryBadge: document.getElementById('victory-badge'),
       victoryTitle: document.getElementById('victory-title'),
       victorySubtitle: document.getElementById('victory-subtitle'),
+      victoryStars: document.getElementById('victory-stars'),
+      victoryNewBest: document.getElementById('victory-new-best'),
       victoryTime: document.getElementById('victory-time'),
       victoryAccuracy: document.getElementById('victory-accuracy'),
+      victoryAccuracyBonus: document.getElementById('victory-accuracy-bonus'),
+      victoryTimeBonus: document.getElementById('victory-time-bonus'),
       victoryScore: document.getElementById('victory-score'),
       victoryBest: document.getElementById('victory-best'),
       btnVictoryNext: document.getElementById('btn-victory-next'),
@@ -463,6 +468,25 @@ export class UIManager {
   }
 
   /**
+   * Update subtle saved-progress summary line on the Main Menu.
+   * @param {number} completedCount
+   * @param {number} totalLevels
+   * @param {number} totalStars
+   * @param {number} maxStars
+   * @param {number} totalBestScore
+   */
+  setMenuProgress(completedCount, totalLevels, totalStars, maxStars, totalBestScore) {
+    if (!this.elements.menuProgress) return;
+    if (completedCount <= 0 && totalStars <= 0 && totalBestScore <= 0) {
+      this.elements.menuProgress.hidden = true;
+      return;
+    }
+    this.elements.menuProgress.hidden = false;
+    this.elements.menuProgress.textContent =
+      `★ ${totalStars}/${maxStars} · ${completedCount}/${totalLevels} Cleared · Best ${totalBestScore} pts`;
+  }
+
+  /**
    * Control dedicated Victory and Failure overlay screens cleanly.
    * @param {'none' | 'victory' | 'grand_victory' | 'timeout' | 'shattered'} outcome
    * @param {{
@@ -473,11 +497,19 @@ export class UIManager {
    *   bestScore: number,
    *   progressPct: number,
    *   lockedText: string,
+   *   stars?: number,
+   *   accuracyBonus?: number,
+   *   timeBonus?: number,
+   *   isNewBestScore?: boolean,
    * }} summary
    */
   setOutcomeScreen(outcome, summary) {
     const timerStr = formatTimer(summary.timerSeconds);
-    const sig = `${outcome}:${summary.levelLabel}:${timerStr}:${summary.score}:${summary.bestScore}:${summary.progressPct}:${summary.lockedText}`;
+    const stars = Math.min(3, Math.max(0, Math.floor(summary.stars ?? 0)));
+    const accBonus = Math.max(0, Math.round(summary.accuracyBonus ?? 0));
+    const timeBonus = Math.max(0, Math.round(summary.timeBonus ?? 0));
+    const isNewBest = Boolean(summary.isNewBestScore);
+    const sig = `${outcome}:${summary.levelLabel}:${timerStr}:${summary.score}:${summary.bestScore}:${summary.progressPct}:${summary.lockedText}:${stars}:${accBonus}:${timeBonus}:${isNewBest}`;
     if (sig === this.lastOutcomeSig) return;
     this.lastOutcomeSig = sig;
 
@@ -500,8 +532,19 @@ export class UIManager {
         this.elements.victoryTitle.textContent = isGrand ? 'Grand Harmony' : 'Level Complete';
       }
       if (this.elements.victorySubtitle) this.elements.victorySubtitle.textContent = summary.levelLabel;
+      if (this.elements.victoryStars) {
+        const starText = stars > 0 ? `${'★'.repeat(stars)}${'☆'.repeat(3 - stars)}` : '';
+        this.elements.victoryStars.textContent = starText;
+        this.elements.victoryStars.hidden = stars <= 0;
+        this.elements.victoryStars.setAttribute('aria-label', `${stars} of 3 stars earned`);
+      }
+      if (this.elements.victoryNewBest) {
+        this.elements.victoryNewBest.hidden = !isNewBest;
+      }
       if (this.elements.victoryTime) this.elements.victoryTime.textContent = timerStr;
       if (this.elements.victoryAccuracy) this.elements.victoryAccuracy.textContent = `${summary.accuracyPct}%`;
+      if (this.elements.victoryAccuracyBonus) this.elements.victoryAccuracyBonus.textContent = `+${accBonus} pts`;
+      if (this.elements.victoryTimeBonus) this.elements.victoryTimeBonus.textContent = `+${timeBonus} pts`;
       if (this.elements.victoryScore) this.elements.victoryScore.textContent = `${summary.score} pts`;
       if (this.elements.victoryBest) this.elements.victoryBest.textContent = `${summary.bestScore} pts`;
       if (this.elements.btnVictoryNext) {
@@ -531,7 +574,7 @@ export class UIManager {
 
   /**
    * Show or hide the polished Level Selection Screen and render all 5 level cards
-   * with difficulty diamonds, feature tags, unlock states, and best scores.
+   * with difficulty diamonds, earned stars, best time/accuracy, feature tags, unlock states, and best scores.
    * @param {boolean} open
    * @param {Array<{
    *   index: number, number: number, name: string, description: string,
@@ -539,11 +582,16 @@ export class UIManager {
    *   targetCount: number, timeLimitSeconds: number | null, splitLanes: boolean,
    *   hasMovingShard: boolean, hasAxisDrift: boolean,
    *   unlocked: boolean, completed: boolean, bestScore: number, isCurrent: boolean,
+   *   bestStars?: number, bestTime?: number | null, bestAccuracy?: number,
    * }>} levels
    * @param {number} unlockedCount
+   * @param {{ totalStars?: number, maxTotalStars?: number, totalBestScore?: number } | null} [totals]
    */
-  setLevelSelectOpen(open, levels, unlockedCount) {
-    const sig = `${open}:${unlockedCount}:${levels.map((l) => `${l.unlocked ? 1 : 0}${l.completed ? 1 : 0}${l.isCurrent ? 1 : 0}${l.bestScore}`).join('|')}`;
+  setLevelSelectOpen(open, levels, unlockedCount, totals = null) {
+    const tStars = totals?.totalStars ?? 0;
+    const tMax = totals?.maxTotalStars ?? levels.length * 3;
+    const tBest = totals?.totalBestScore ?? 0;
+    const sig = `${open}:${unlockedCount}:${tStars}:${tBest}:${levels.map((l) => `${l.unlocked ? 1 : 0}${l.completed ? 1 : 0}${l.isCurrent ? 1 : 0}${l.bestScore}:${l.bestStars ?? 0}:${l.bestTime ?? ''}`).join('|')}`;
     if (sig === this.lastLevelSelectSig) return;
     this.lastLevelSelectSig = sig;
 
@@ -556,7 +604,12 @@ export class UIManager {
     if (!open) return;
 
     if (this.elements.levelSelectProgress) {
-      this.elements.levelSelectProgress.textContent = `${unlockedCount} / ${levels.length} Unlocked`;
+      if (totals) {
+        this.elements.levelSelectProgress.textContent =
+          `${unlockedCount} / ${levels.length} Unlocked · ★ ${tStars} / ${tMax} · ${tBest} pts`;
+      } else {
+        this.elements.levelSelectProgress.textContent = `${unlockedCount} / ${levels.length} Unlocked`;
+      }
     }
 
     const grid = this.elements.levelGrid;
@@ -634,6 +687,26 @@ export class UIManager {
         tags.appendChild(tag);
       }
       card.appendChild(tags);
+
+      // Earned stars & personal best metadata
+      const starRow = document.createElement('div');
+      starRow.className = 'level-card-stars';
+      const earnedStars = Math.min(3, Math.max(0, Math.floor(lvl.bestStars ?? 0)));
+      const starsSpan = document.createElement('span');
+      starsSpan.textContent = `${'★'.repeat(earnedStars)}${'☆'.repeat(3 - earnedStars)}`;
+      starRow.appendChild(starsSpan);
+      if (lvl.completed) {
+        const metaParts = [];
+        if (lvl.bestTime !== null && lvl.bestTime !== undefined) metaParts.push(`${lvl.bestTime.toFixed(1)}s`);
+        if (lvl.bestAccuracy && lvl.bestAccuracy > 0) metaParts.push(`${Math.round(lvl.bestAccuracy * 100)}%`);
+        if (metaParts.length > 0) {
+          const metaSpan = document.createElement('span');
+          metaSpan.className = 'level-card-meta';
+          metaSpan.textContent = metaParts.join(' · ');
+          starRow.appendChild(metaSpan);
+        }
+      }
+      card.appendChild(starRow);
 
       // Footer cue
       const foot = document.createElement('span');

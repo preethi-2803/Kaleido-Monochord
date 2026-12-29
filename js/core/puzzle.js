@@ -19,6 +19,10 @@ export const PUZZLE_CONFIG = Object.freeze({
   perfectBonus: 50,
   axisAlignBonus: 100,
   levelClearBonus: 250,
+  maxAccuracyBonus: 200,
+  maxTimeBonus: 300,
+  threeStarAccuracy: 0.90,
+  twoStarAccuracy: 0.72,
 });
 
 /**
@@ -35,6 +39,7 @@ export const PUZZLE_LEVELS = Object.freeze([
     accentKey: 'emerald',
     roseLayout: 'calm',
     tideScale: 0.22,
+    parTimeSeconds: 20,
     guided: true,
     initialAxisOffsetDeg: 10,
     targetAxisAngleDeg: 0,
@@ -54,6 +59,7 @@ export const PUZZLE_LEVELS = Object.freeze([
     tideScale: 0.92,
     tidePeriodSeconds: 12.0,
     timeLimitSeconds: 45,
+    parTimeSeconds: 28,
     lockTolerance: 0.017,
     holdSeconds: 0.65,
     guided: false,
@@ -75,6 +81,7 @@ export const PUZZLE_LEVELS = Object.freeze([
     tideScale: 1.32,
     tidePeriodSeconds: 8.5,
     timeLimitSeconds: 60,
+    parTimeSeconds: 40,
     maxHazardHits: 5,
     lockTolerance: 0.015,
     holdSeconds: 0.72,
@@ -106,6 +113,7 @@ export const PUZZLE_LEVELS = Object.freeze([
     tideScale: 1.45,
     tidePeriodSeconds: 7.2,
     timeLimitSeconds: 50,
+    parTimeSeconds: 34,
     maxHazardHits: 4,
     lockTolerance: 0.013,
     holdSeconds: 0.80,
@@ -140,6 +148,7 @@ export const PUZZLE_LEVELS = Object.freeze([
     tideScale: 1.5,
     tidePeriodSeconds: 6.5,
     timeLimitSeconds: 45,
+    parTimeSeconds: 32,
     maxHazardHits: 3,
     lockTolerance: 0.012,
     holdSeconds: 0.85,
@@ -265,6 +274,67 @@ export function calculateTargetReward(accuracy, isPerfect) {
 }
 
 /**
+ * Compute completion bonus points scaled by average accuracy and completion time.
+ * Works consistently on both timed and untimed levels.
+ * @param {{
+ *   accuracy: number,
+ *   elapsedSeconds: number | null,
+ *   parTimeSeconds: number,
+ *   timeLimitSeconds?: number | null,
+ *   levelIndex: number,
+ * }} ctx
+ * @returns {{ clearBonus: number, accuracyBonus: number, timeBonus: number, totalBonus: number }}
+ */
+export function calculateCompletionBonus(ctx) {
+  const safeAccuracy = clamp(Number.isFinite(ctx.accuracy) ? ctx.accuracy : 0, 0, 1);
+  const clearBonus = PUZZLE_CONFIG.levelClearBonus * (ctx.levelIndex + 1);
+  const accuracyBonus = Math.round(safeAccuracy * PUZZLE_CONFIG.maxAccuracyBonus);
+
+  let timeBonus = 0;
+  if (ctx.elapsedSeconds !== null && Number.isFinite(ctx.elapsedSeconds) && ctx.elapsedSeconds >= 0) {
+    const par = Math.max(1, Number.isFinite(ctx.parTimeSeconds) ? ctx.parTimeSeconds : 30);
+    const windowSec = ctx.timeLimitSeconds && ctx.timeLimitSeconds > 0
+      ? ctx.timeLimitSeconds
+      : par * 2;
+    const timeRatio = clamp(1 - ctx.elapsedSeconds / windowSec, 0, 1);
+    const speedMult = ctx.elapsedSeconds <= par ? 1.0 : 0.75;
+    timeBonus = Math.round(timeRatio * PUZZLE_CONFIG.maxTimeBonus * speedMult);
+  }
+
+  return {
+    clearBonus,
+    accuracyBonus,
+    timeBonus,
+    totalBonus: clearBonus + accuracyBonus + timeBonus,
+  };
+}
+
+/**
+ * Compute earned star rating (1..3) from accuracy, completion time vs par, and hazard hits.
+ * @param {{
+ *   accuracy: number,
+ *   elapsedSeconds: number | null,
+ *   parTimeSeconds: number,
+ *   hazardHits?: number,
+ * }} ctx
+ * @returns {1 | 2 | 3}
+ */
+export function calculateStarRating(ctx) {
+  const safeAcc = clamp(Number.isFinite(ctx.accuracy) ? ctx.accuracy : 0, 0, 1);
+  const hits = Number.isFinite(ctx.hazardHits) ? ctx.hazardHits : 0;
+  const hasTime = ctx.elapsedSeconds !== null && Number.isFinite(ctx.elapsedSeconds) && ctx.elapsedSeconds >= 0;
+  const withinPar = hasTime ? ctx.elapsedSeconds <= ctx.parTimeSeconds : true;
+
+  if (safeAcc >= PUZZLE_CONFIG.threeStarAccuracy && withinPar && hits === 0) {
+    return 3;
+  }
+  if (safeAcc >= PUZZLE_CONFIG.twoStarAccuracy || (hasTime && withinPar)) {
+    return 2;
+  }
+  return 1;
+}
+
+/**
  * Stateful puzzle progression controller.
  */
 export class PuzzleEngine {
@@ -290,6 +360,26 @@ export class PuzzleEngine {
     this.highestUnlockedIndex = 0;
     this.levelCompleted = new Array(PUZZLE_LEVELS.length).fill(false);
     this.bestScores = new Array(PUZZLE_LEVELS.length).fill(0);
+    this.bestStars = new Array(PUZZLE_LEVELS.length).fill(0);
+    /** @type {Array<number | null>} */
+    this.bestTimes = new Array(PUZZLE_LEVELS.length).fill(null);
+    this.bestAccuracies = new Array(PUZZLE_LEVELS.length).fill(0);
+    /** @type {null | {
+     *   levelIndex: number,
+     *   accuracy: number,
+     *   accuracyPct: number,
+     *   elapsedSeconds: number | null,
+     *   parTimeSeconds: number,
+     *   stars: 1 | 2 | 3,
+     *   clearBonus: number,
+     *   accuracyBonus: number,
+     *   timeBonus: number,
+     *   totalBonus: number,
+     *   runScore: number,
+     *   isNewBestScore: boolean,
+     *   isNewBestStars: boolean,
+     * }} */
+    this.lastCompletionSummary = null;
 
     /** @type {Array<{
      *   id: string, stringId: string, stringKey: string, targetP: number,
@@ -347,6 +437,26 @@ export class PuzzleEngine {
           return Number.isFinite(val) && val > 0 ? Math.round(val) : 0;
         });
       }
+      if (Array.isArray(parsed.bestStars)) {
+        this.bestStars = PUZZLE_LEVELS.map((_, i) => {
+          const val = Number(parsed.bestStars[i]);
+          return Number.isFinite(val) ? clamp(Math.floor(val), 0, 3) : 0;
+        });
+      }
+      if (Array.isArray(parsed.bestTimes)) {
+        this.bestTimes = PUZZLE_LEVELS.map((_, i) => {
+          const rawVal = parsed.bestTimes[i];
+          if (rawVal === null || rawVal === undefined) return null;
+          const val = Number(rawVal);
+          return Number.isFinite(val) && val > 0 ? Math.round(val * 10) / 10 : null;
+        });
+      }
+      if (Array.isArray(parsed.bestAccuracies)) {
+        this.bestAccuracies = PUZZLE_LEVELS.map((_, i) => {
+          const val = Number(parsed.bestAccuracies[i]);
+          return Number.isFinite(val) ? clamp(val, 0, 1) : 0;
+        });
+      }
     } catch {
       // Ignore storage access errors cleanly
     }
@@ -364,6 +474,9 @@ export class PuzzleEngine {
           highestUnlockedIndex: this.highestUnlockedIndex,
           levelCompleted: this.levelCompleted,
           bestScores: this.bestScores,
+          bestStars: this.bestStars,
+          bestTimes: this.bestTimes,
+          bestAccuracies: this.bestAccuracies,
         })
       );
     } catch {
@@ -411,18 +524,50 @@ export class PuzzleEngine {
       roseLayout: level.roseLayout ?? 'ornate',
       targetCount: level.targets.length,
       timeLimitSeconds: level.timeLimitSeconds ?? null,
+      parTimeSeconds: level.parTimeSeconds ?? 30,
       splitLanes: Boolean(level.splitLanes),
       hasMovingShard: Boolean(level.movingShard?.enabled),
       hasAxisDrift: Boolean(level.axisDriftRate && level.axisDriftRate > 0),
       unlocked: this.isLevelUnlocked(index),
       completed: Boolean(this.levelCompleted[index]),
       bestScore: this.bestScores[index] ?? 0,
+      bestStars: this.bestStars[index] ?? 0,
+      bestTime: this.bestTimes[index] ?? null,
+      bestAccuracy: this.bestAccuracies[index] ?? 0,
       isCurrent: index === this.levelIndex,
     }));
   }
 
   getUnlockedCount() {
     return Math.min(PUZZLE_LEVELS.length, this.highestUnlockedIndex + 1);
+  }
+
+  getCompletedCount() {
+    let count = 0;
+    for (const done of this.levelCompleted) {
+      if (done) count += 1;
+    }
+    return count;
+  }
+
+  getTotalStars() {
+    let sum = 0;
+    for (const stars of this.bestStars) {
+      sum += clamp(Math.floor(stars || 0), 0, 3);
+    }
+    return sum;
+  }
+
+  getMaxTotalStars() {
+    return PUZZLE_LEVELS.length * 3;
+  }
+
+  getTotalBestScore() {
+    let sum = 0;
+    for (const s of this.bestScores) {
+      sum += Number.isFinite(s) && s > 0 ? Math.round(s) : 0;
+    }
+    return sum;
   }
 
   /**
@@ -432,6 +577,10 @@ export class PuzzleEngine {
     this.highestUnlockedIndex = 0;
     this.levelCompleted = new Array(PUZZLE_LEVELS.length).fill(false);
     this.bestScores = new Array(PUZZLE_LEVELS.length).fill(0);
+    this.bestStars = new Array(PUZZLE_LEVELS.length).fill(0);
+    this.bestTimes = new Array(PUZZLE_LEVELS.length).fill(null);
+    this.bestAccuracies = new Array(PUZZLE_LEVELS.length).fill(0);
+    this.lastCompletionSummary = null;
     if (this.storage) {
       try {
         this.storage.removeItem(PROGRESS_STORAGE_KEY);
@@ -440,6 +589,10 @@ export class PuzzleEngine {
       }
     }
     this.restartAll();
+  }
+
+  getParTimeSeconds() {
+    return this.getCurrentLevel().parTimeSeconds ?? 30;
   }
 
   getInitialAxisAngleRad() {
@@ -640,6 +793,7 @@ export class PuzzleEngine {
     this.levelSolved = false;
     this.celebrationTimer = 0;
     this.levelRunScoreStart = this.score;
+    this.lastCompletionSummary = null;
 
     const targetAngleRad = ((level.targetAxisAngleDeg ?? 0) * Math.PI) / 180;
     this.axisChallenge = {
@@ -670,19 +824,22 @@ export class PuzzleEngine {
    * @param {import('../physics/physics.js').MonochordStringState[]} strings
    * @param {number} dtSeconds
    * @param {{ axisAngle: number, symmetryOrder: number } | null} [axisState]
+   * @param {{ elapsedSeconds?: number, hazardHits?: number } | null} [runContext]
    * @returns {{
    *   lockedTargets: Array<{ target: object, points: number, isPerfect: boolean }>,
    *   axisJustAligned: boolean,
    *   levelJustSolved: boolean,
    *   levelBonus: number,
+   *   completionSummary: typeof this.lastCompletionSummary,
    * }}
    */
-  update(strings, dtSeconds, axisState = null) {
+  update(strings, dtSeconds, axisState = null, runContext = null) {
     const dt = Math.max(0, dtSeconds);
     const lockedTargets = [];
     let axisJustAligned = false;
     let levelJustSolved = false;
     let levelBonus = 0;
+    let completionSummary = null;
 
     if (this.celebrationTimer > 0) {
       this.celebrationTimer = Math.max(0, this.celebrationTimer - dt);
@@ -774,31 +931,92 @@ export class PuzzleEngine {
       this.levelSolved = true;
       this.completedCount += 1;
       levelJustSolved = true;
-      levelBonus = PUZZLE_CONFIG.levelClearBonus * (this.levelIndex + 1);
+
+      const accuracy = this.getAverageAccuracy();
+      const parTimeSeconds = this.getParTimeSeconds();
+      const timeLimitSeconds = this.getTimeLimitSeconds();
+      const hasRunContext = runContext !== null && runContext !== undefined;
+      const elapsedSeconds = hasRunContext && Number.isFinite(runContext.elapsedSeconds) && runContext.elapsedSeconds >= 0
+        ? runContext.elapsedSeconds
+        : null;
+      const hazardHits = hasRunContext && Number.isFinite(runContext.hazardHits)
+        ? Math.max(0, Math.floor(runContext.hazardHits))
+        : 0;
+
+      const breakdown = calculateCompletionBonus({
+        accuracy,
+        elapsedSeconds,
+        parTimeSeconds,
+        timeLimitSeconds,
+        levelIndex: this.levelIndex,
+      });
+
+      const appliedAccuracyBonus = hasRunContext ? breakdown.accuracyBonus : 0;
+      const appliedTimeBonus = hasRunContext ? breakdown.timeBonus : 0;
+      levelBonus = breakdown.clearBonus + appliedAccuracyBonus + appliedTimeBonus;
       this.score += levelBonus;
       this.celebrationTimer = 2.2;
 
-      // Mark completed, record best score for this level, and unlock the next level
+      const stars = calculateStarRating({
+        accuracy,
+        elapsedSeconds,
+        parTimeSeconds,
+        hazardHits,
+      });
+
+      // Mark completed, record best score/stars/time/accuracy, and unlock the next level
       this.levelCompleted[this.levelIndex] = true;
       const runPoints = Math.max(0, this.score - this.levelRunScoreStart);
-      if (runPoints > this.bestScores[this.levelIndex]) {
+      const isNewBestScore = runPoints > this.bestScores[this.levelIndex];
+      if (isNewBestScore) {
         this.bestScores[this.levelIndex] = runPoints;
+      }
+      const isNewBestStars = stars > this.bestStars[this.levelIndex];
+      if (isNewBestStars) {
+        this.bestStars[this.levelIndex] = stars;
+      }
+      if (elapsedSeconds !== null) {
+        const roundedTime = Math.round(elapsedSeconds * 10) / 10;
+        const prevBestTime = this.bestTimes[this.levelIndex];
+        if (prevBestTime === null || roundedTime < prevBestTime) {
+          this.bestTimes[this.levelIndex] = roundedTime;
+        }
+      }
+      if (accuracy > this.bestAccuracies[this.levelIndex]) {
+        this.bestAccuracies[this.levelIndex] = accuracy;
       }
       if (this.levelIndex + 1 < PUZZLE_LEVELS.length && this.highestUnlockedIndex < this.levelIndex + 1) {
         this.highestUnlockedIndex = this.levelIndex + 1;
       }
       this.saveProgress();
 
+      completionSummary = {
+        levelIndex: this.levelIndex,
+        accuracy,
+        accuracyPct: Math.round(accuracy * 100),
+        elapsedSeconds,
+        parTimeSeconds,
+        stars,
+        clearBonus: breakdown.clearBonus,
+        accuracyBonus: appliedAccuracyBonus,
+        timeBonus: appliedTimeBonus,
+        totalBonus: levelBonus,
+        runScore: runPoints,
+        isNewBestScore,
+        isNewBestStars,
+      };
+      this.lastCompletionSummary = completionSummary;
+
       if (this.levelIndex >= PUZZLE_LEVELS.length - 1) {
         this.allComplete = true;
-        this.lastRewardMessage = `Grand Harmony! +${levelBonus}`;
+        this.lastRewardMessage = `Grand Harmony! ${'★'.repeat(stars)} +${levelBonus}`;
       } else {
-        this.lastRewardMessage = `Puzzle Solved! +${levelBonus}`;
+        this.lastRewardMessage = `Solved! ${'★'.repeat(stars)} +${levelBonus}`;
       }
       this.lastRewardTimer = 3.2;
     }
 
-    return { lockedTargets, axisJustAligned, levelJustSolved, levelBonus };
+    return { lockedTargets, axisJustAligned, levelJustSolved, levelBonus, completionSummary };
   }
 
   /**

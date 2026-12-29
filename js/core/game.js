@@ -815,21 +815,38 @@ export class KaleidoGame {
       showHowTo: this.howtoOpen,
       showSettings: this.settingsOpen,
     });
+    this.ui.setMenuProgress(
+      this.puzzle.getCompletedCount(),
+      this.puzzle.getLevelCount(),
+      this.puzzle.getTotalStars(),
+      this.puzzle.getMaxTotalStars(),
+      this.puzzle.getTotalBestScore()
+    );
     this.ui.setLevelSelectOpen(
       this.levelSelectOpen,
       this.puzzle.getLevelSummaryList(),
-      this.puzzle.getUnlockedCount()
+      this.puzzle.getUnlockedCount(),
+      {
+        totalStars: this.puzzle.getTotalStars(),
+        maxTotalStars: this.puzzle.getMaxTotalStars(),
+        totalBestScore: this.puzzle.getTotalBestScore(),
+      }
     );
     this.ui.setIntegrity(this.physics.hazardHitCount, this.puzzle.getMaxHazardHits());
     const hideOverlays = this.menuOpen || this.howtoOpen || this.settingsOpen || this.levelSelectOpen;
+    const summary = this.puzzle.lastCompletionSummary;
     this.ui.setOutcomeScreen(hideOverlays ? 'none' : this.outcome, {
       levelLabel: `Level ${this.puzzle.levelIndex + 1} · ${level.name}`,
       timerSeconds: this.levelTimerSeconds,
-      accuracyPct: Math.round(this.puzzle.getAverageAccuracy() * 100),
-      score: this.puzzle.score,
+      accuracyPct: summary ? summary.accuracyPct : Math.round(this.puzzle.getAverageAccuracy() * 100),
+      score: summary ? summary.runScore : this.puzzle.score,
       bestScore: this.puzzle.bestScores[this.puzzle.levelIndex] ?? 0,
       progressPct,
       lockedText: `${this.puzzle.getLockedCount()} / ${this.puzzle.targets.length}`,
+      stars: summary ? summary.stars : 0,
+      accuracyBonus: summary ? summary.accuracyBonus : 0,
+      timeBonus: summary ? summary.timeBonus : 0,
+      isNewBestScore: summary ? summary.isNewBestScore : false,
     });
     this.ui.setPaused(!hideOverlays && this.outcome === 'none' && this.paused, {
       mode: 'pause',
@@ -956,11 +973,19 @@ export class KaleidoGame {
 
     this.physics.step(clampedDt);
 
-    // Advance exact ratio & symmetry axis puzzle evaluation
-    const puzzleEvents = this.puzzle.update(this.physics.strings, clampedDt, {
-      axisAngle: this.physics.axisAngle,
-      symmetryOrder: this.physics.symmetryOrder,
-    });
+    // Advance exact ratio & symmetry axis puzzle evaluation with live run context for scoring & stars
+    const puzzleEvents = this.puzzle.update(
+      this.physics.strings,
+      clampedDt,
+      {
+        axisAngle: this.physics.axisAngle,
+        symmetryOrder: this.physics.symmetryOrder,
+      },
+      {
+        elapsedSeconds: this.levelTimerSeconds,
+        hazardHits: this.physics.hazardHitCount,
+      }
+    );
 
     // Play rate-limited sound effects for shard movement & collisions
     const movingShard = this.physics.getSelectedShard();
@@ -1017,23 +1042,6 @@ export class KaleidoGame {
     }
 
     if (puzzleEvents.levelJustSolved) {
-      // Award remaining-time bonus on timed levels (e.g. Level 2: Twin Resonance)
-      const limit = this.puzzle.getTimeLimitSeconds();
-      if (limit !== null) {
-        const remaining = Math.max(0, Math.round(limit - this.levelTimerSeconds));
-        const timeBonus = remaining * 10;
-        if (timeBonus > 0) {
-          this.puzzle.score += timeBonus;
-          this.puzzle.lastRewardMessage = `Solved! +${puzzleEvents.levelBonus + timeBonus} (${remaining}s left)`;
-          this.puzzle.lastRewardTimer = 3.2;
-        }
-      }
-      // Update best score with time bonus included
-      const runPoints = Math.max(0, this.puzzle.score - this.puzzle.levelRunScoreStart);
-      if (runPoints > this.puzzle.bestScores[this.puzzle.levelIndex]) {
-        this.puzzle.bestScores[this.puzzle.levelIndex] = runPoints;
-        this.puzzle.saveProgress();
-      }
       // Celebratory harmonic cascade across all 6 monochord strings
       this.physics.strings.forEach((s, idx) => {
         this.physics.pluckString(s.id, 0.85 + (idx % 2) * 0.12, 0, { bothSegments: s.divisionPoint !== null });
