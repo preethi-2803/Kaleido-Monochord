@@ -32,7 +32,7 @@ export class SceneRenderer {
     ctx.save();
     this.drawReadabilityScrim(ctx, bounds);
     this.drawTideCurrents(ctx, physics);
-    this.drawSymmetryGuides(ctx, bounds, physics.symmetryOrder, physics.boundaryGlow);
+    this.drawSymmetryGuides(ctx, physics, options.puzzle ?? null);
     if (options.puzzle?.celebrationTimer > 0) {
       this.drawCelebrationBloom(ctx, bounds, options.puzzle.celebrationTimer);
     }
@@ -42,8 +42,10 @@ export class SceneRenderer {
     }
     this.drawCollisionRipples(ctx, physics);
     this.drawShardTrails(ctx, physics);
+    this.drawInvalidAxisGuides(ctx, physics);
     this.drawDragTether(ctx, physics);
     this.drawSymmetryShards(ctx, physics);
+    this.drawAxisHandle(ctx, physics, options.puzzle ?? null);
     this.drawRatioBadges(ctx, physics);
     this.drawTideIndicator(ctx, physics);
     ctx.restore();
@@ -377,33 +379,193 @@ export class SceneRenderer {
     ctx.fill();
   }
 
-  drawSymmetryGuides(ctx, bounds, symmetryOrder, boundaryGlow) {
+  /**
+   * Draw adjustable symmetry axes (rotated by physics.axisAngle), ghost target
+   * reference rays when misaligned, and the boundary ring.
+   * @param {CanvasRenderingContext2D} ctx
+   * @param {import('../physics/physics.js').PhysicsWorld} physics
+   * @param {import('../core/puzzle.js').PuzzleEngine | null} puzzle
+   */
+  drawSymmetryGuides(ctx, physics, puzzle) {
+    const { bounds, symmetryOrder, boundaryGlow, axisAngle } = physics;
     const { centerX, centerY, radius } = bounds;
     const guideR = radius * ROSE_GEOMETRY.shardBoundaryRatio;
+    const axisChallenge = puzzle?.axisChallenge ?? null;
+    const isAligned = axisChallenge ? axisChallenge.isAligned : true;
+    const step = TWO_PI / symmetryOrder;
 
     ctx.save();
-    ctx.strokeStyle = THEME.symmetryAxis;
-    ctx.lineWidth = Math.max(0.75, radius * 0.0028);
-    ctx.setLineDash([4, 6]);
 
-    const step = TWO_PI / symmetryOrder;
+    // Faint emerald ghost reference axes at target angle when puzzle axis is misaligned
+    if (axisChallenge && !isAligned) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(104, 238, 192, 0.28)';
+      ctx.lineWidth = Math.max(1.0, radius * 0.0036);
+      ctx.setLineDash([2, 6]);
+      for (let i = 0; i < symmetryOrder; i += 1) {
+        const a = -Math.PI / 2 + axisChallenge.targetAngleRad + i * step;
+        ctx.beginPath();
+        ctx.moveTo(centerX, centerY);
+        ctx.lineTo(centerX + Math.cos(a) * guideR, centerY + Math.sin(a) * guideR);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // Active adjustable symmetry axes (emerald-gold when aligned, amber-coral when misaligned)
+    const flash = axisChallenge?.flash ?? 0;
+    ctx.strokeStyle = isAligned
+      ? `rgba(116, 238, 194, ${(0.28 + flash * 0.45).toFixed(3)})`
+      : 'rgba(255, 134, 118, 0.34)';
+    ctx.lineWidth = Math.max(0.85, radius * (isAligned ? 0.0036 + flash * 0.003 : 0.0034));
+    ctx.setLineDash(isAligned ? [6, 5] : [4, 5]);
+
     for (let i = 0; i < symmetryOrder; i += 1) {
-      const a = i * step - Math.PI / 2;
+      const a = -Math.PI / 2 + axisAngle + i * step;
       ctx.beginPath();
       ctx.moveTo(centerX, centerY);
       ctx.lineTo(centerX + Math.cos(a) * guideR, centerY + Math.sin(a) * guideR);
       ctx.stroke();
     }
 
+    // Highlight primary axis ray subtly so rotation angle reads cleanly
+    const primaryA = -Math.PI / 2 + axisAngle;
     ctx.setLineDash([]);
+    ctx.strokeStyle = isAligned
+      ? 'rgba(142, 248, 210, 0.52)'
+      : 'rgba(255, 168, 132, 0.58)';
+    ctx.lineWidth = Math.max(1.2, radius * 0.0046);
+    ctx.beginPath();
+    ctx.moveTo(centerX, centerY);
+    ctx.lineTo(centerX + Math.cos(primaryA) * guideR, centerY + Math.sin(primaryA) * guideR);
+    ctx.stroke();
+
+    // Circular boundary track ring (pulses on rim collision)
     const ringAlpha = 0.22 + clamp(boundaryGlow, 0, 1) * 0.52;
     ctx.strokeStyle = boundaryGlow > 0.05
       ? `rgba(255, 224, 152, ${ringAlpha.toFixed(3)})`
-      : `rgba(230, 194, 120, ${ringAlpha.toFixed(3)})`;
+      : isAligned
+        ? `rgba(182, 232, 200, ${ringAlpha.toFixed(3)})`
+        : `rgba(235, 186, 134, ${ringAlpha.toFixed(3)})`;
     ctx.lineWidth = Math.max(0.9, radius * (0.003 + boundaryGlow * 0.0045));
     ctx.beginPath();
     ctx.arc(centerX, centerY, guideR, 0, TWO_PI);
     ctx.stroke();
+    ctx.restore();
+  }
+
+  /**
+   * Draw subtle dotted perpendicular lines from off-axis (invalid) shards
+   * to the nearest valid symmetry axis ray.
+   * @param {CanvasRenderingContext2D} ctx
+   * @param {import('../physics/physics.js').PhysicsWorld} physics
+   */
+  drawInvalidAxisGuides(ctx, physics) {
+    const { bounds, shards } = physics;
+    ctx.save();
+    ctx.setLineDash([2, 4]);
+    ctx.lineWidth = Math.max(0.9, bounds.radius * 0.003);
+
+    for (const shard of shards) {
+      if (shard.axisValid || !shard.axisAlignment) continue;
+      const from = normalizedToCanvas(shard.xRatio, shard.yRatio, bounds);
+      const to = normalizedToCanvas(
+        shard.axisAlignment.closestXRatio,
+        shard.axisAlignment.closestYRatio,
+        bounds
+      );
+      ctx.strokeStyle = 'rgba(255, 118, 128, 0.50)';
+      ctx.beginPath();
+      ctx.moveTo(from.x, from.y);
+      ctx.lineTo(to.x, to.y);
+      ctx.stroke();
+    }
+
+    ctx.restore();
+  }
+
+  /**
+   * Render the interactive outer-rim axis rotation handle & compact angle readout pill.
+   * @param {CanvasRenderingContext2D} ctx
+   * @param {import('../physics/physics.js').PhysicsWorld} physics
+   * @param {import('../core/puzzle.js').PuzzleEngine | null} puzzle
+   */
+  drawAxisHandle(ctx, physics, puzzle) {
+    const { bounds, axisHandleHovered, axisHandleDragging } = physics;
+    const { radius } = bounds;
+    if (radius < 85) return;
+
+    const handlePos = physics.getAxisHandlePosition();
+    const pt = normalizedToCanvas(handlePos.xRatio, handlePos.yRatio, bounds);
+    const axisChallenge = puzzle?.axisChallenge ?? null;
+    const isAligned = axisChallenge ? axisChallenge.isAligned : true;
+    const knobR = Math.max(6, radius * (axisHandleDragging ? 0.032 : axisHandleHovered ? 0.029 : 0.024));
+
+    ctx.save();
+    ctx.translate(pt.x, pt.y);
+
+    // Outer grab aura
+    if (axisHandleHovered || axisHandleDragging || !isAligned) {
+      const auraR = knobR * (axisHandleDragging ? 2.1 : 1.7);
+      const aura = ctx.createRadialGradient(0, 0, knobR * 0.2, 0, 0, auraR);
+      aura.addColorStop(0, isAligned
+        ? 'rgba(110, 238, 192, 0.48)'
+        : 'rgba(255, 152, 116, 0.48)');
+      aura.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = aura;
+      ctx.beginPath();
+      ctx.arc(0, 0, auraR, 0, TWO_PI);
+      ctx.fill();
+    }
+
+    // Rotate diamond knob tangentially to the rim
+    ctx.rotate(physics.axisAngle + Math.PI / 4);
+    ctx.fillStyle = isAligned ? '#7ff2c6' : '#ffab85';
+    ctx.fillRect(-knobR * 0.65, -knobR * 0.65, knobR * 1.3, knobR * 1.3);
+    ctx.lineWidth = Math.max(1.2, radius * 0.0042);
+    ctx.strokeStyle = '#090a10';
+    ctx.stroke();
+    ctx.restore();
+
+    // Compact angle badge next to knob showing live offset / alignment check
+    const errDeg = axisChallenge ? Math.round(axisChallenge.errorDeg) : Math.round((physics.axisAngle * 180) / Math.PI);
+    const arrow = axisChallenge && !isAligned
+      ? (axisChallenge.direction < 0 ? ' ↺' : ' ↻')
+      : '';
+    const text = isAligned
+      ? '✓ 0°'
+      : `${errDeg > 0 ? '+' : ''}${errDeg}°${arrow}`;
+
+    const fontSize = Math.max(9, Math.round(radius * 0.032));
+    const pillH = Math.round(fontSize * 1.5);
+    const pillW = Math.max(pillH * 1.8, text.length * fontSize * 0.66 + 12);
+    const halfW = pillW * 0.5;
+    const bx = clamp(pt.x, halfW + 10, bounds.width - halfW - 10);
+    const by = clamp(pt.y - knobR - pillH * 0.72, pillH + 10, bounds.height - pillH - 10);
+    const r = pillH * 0.5;
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(bx - halfW + r, by - r);
+    ctx.lineTo(bx + halfW - r, by - r);
+    ctx.arc(bx + halfW - r, by, r, -Math.PI / 2, Math.PI / 2);
+    ctx.lineTo(bx - halfW + r, by + r);
+    ctx.arc(bx - halfW + r, by, r, Math.PI / 2, Math.PI * 1.5);
+    ctx.closePath();
+
+    ctx.fillStyle = isAligned ? 'rgba(12, 42, 34, 0.90)' : 'rgba(42, 20, 18, 0.88)';
+    ctx.fill();
+    ctx.lineWidth = 1.2;
+    ctx.strokeStyle = isAligned
+      ? 'rgba(110, 238, 192, 0.85)'
+      : 'rgba(255, 146, 122, 0.80)';
+    ctx.stroke();
+
+    ctx.font = `600 ${fontSize}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = isAligned ? '#bfffdf' : '#ffd2c2';
+    ctx.fillText(text, bx, by + 0.5);
     ctx.restore();
   }
 
@@ -808,6 +970,7 @@ export class SceneRenderer {
           isDragging: shard.dragging,
           isMoving: shard.isMoving,
           isDividing: shard.dividingStringId !== null,
+          axisValid: shard.axisValid,
           speedRatio: clamp(shard.speed / INTERACTION_CONFIG.shardMaxSpeed, 0, 1),
           hitFlash: shard.hitFlash,
           boundaryFlash: shard.boundaryFlash,
@@ -961,19 +1124,27 @@ export class SceneRenderer {
       );
     }
 
-    if (flags.isPrimary && (flags.isSelected || flags.isHovered || flags.isDragging || flags.hitFlash > 0.08 || flags.isDividing)) {
+    if (flags.isPrimary) {
       ctx.save();
       const ringR = sizePx * (flags.isDragging ? 1.48 : flags.isMoving ? 1.42 : 1.34);
       ctx.beginPath();
       ctx.arc(0, 0, ringR, 0, TWO_PI);
-      ctx.strokeStyle = flags.boundaryFlash > 0.2
-        ? `rgba(255, 168, 120, ${(0.65 + flags.boundaryFlash * 0.35).toFixed(3)})`
-        : flags.isDividing || flags.isDragging || flags.hitFlash > 0.2
-          ? 'rgba(255, 232, 162, 0.94)'
-          : flags.isSelected
-            ? 'rgba(235, 200, 122, 0.78)'
-            : 'rgba(255, 248, 224, 0.48)';
-      ctx.lineWidth = Math.max(1.2, sizePx * (0.065 + flags.hitFlash * 0.04));
+
+      // Clear valid (emerald) vs invalid (coral-ruby dashed) position highlight
+      if (flags.boundaryFlash > 0.2) {
+        ctx.strokeStyle = `rgba(255, 168, 120, ${(0.65 + flags.boundaryFlash * 0.35).toFixed(3)})`;
+      } else if (flags.isDividing || flags.axisValid) {
+        ctx.strokeStyle = flags.isSelected || flags.isDragging || flags.hitFlash > 0.2
+          ? 'rgba(116, 244, 198, 0.94)'
+          : 'rgba(92, 224, 178, 0.62)';
+      } else {
+        ctx.setLineDash([4, 4]);
+        ctx.strokeStyle = flags.isSelected || flags.isDragging
+          ? 'rgba(255, 118, 130, 0.90)'
+          : 'rgba(255, 118, 130, 0.56)';
+      }
+
+      ctx.lineWidth = Math.max(1.2, sizePx * (flags.isSelected ? 0.08 : 0.06));
       ctx.stroke();
       ctx.restore();
     }

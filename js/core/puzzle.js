@@ -5,7 +5,7 @@
  * precision-scaled rewards, and managing level progression.
  */
 
-import { clamp } from '../physics/physics.js';
+import { clamp, evaluateAxisAlignment } from '../physics/physics.js';
 
 export const PUZZLE_CONFIG = Object.freeze({
   lockTolerance: 0.020, // Normalized fraction of string length (±2%)
@@ -15,18 +15,21 @@ export const PUZZLE_CONFIG = Object.freeze({
   holdDecayRate: 1.8, // Decay speed when sliding off target
   baseTargetReward: 100,
   perfectBonus: 50,
+  axisAlignBonus: 100,
   levelClearBonus: 250,
 });
 
 /**
- * Progressive stained-glass harmonic puzzles.
+ * Progressive stained-glass harmonic puzzles with misaligned symmetry axes.
  * Every target uses an exact rational monochord division p = L_left / L_total.
  */
 export const PUZZLE_LEVELS = Object.freeze([
   Object.freeze({
     id: 'lvl-1',
     name: 'Octave Balance',
-    description: 'Divide string 3 at its exact midpoint (1:1).',
+    description: 'Align the rose axis to 0° and divide string 3 at 1:1.',
+    initialAxisOffsetDeg: 18,
+    targetAxisAngleDeg: 0,
     targets: Object.freeze([
       Object.freeze({ id: 't1-1', stringId: 'str-3', stringKey: '3', targetP: 1 / 2, segRatio: '1:1', interval: 'Octave', pitchRatio: '2:1' }),
     ]),
@@ -34,7 +37,9 @@ export const PUZZLE_LEVELS = Object.freeze([
   Object.freeze({
     id: 'lvl-2',
     name: 'Pythagorean Fifth',
-    description: 'Balance opposite fifths on strings 2 and 5.',
+    description: 'Correct the -22° axis and balance opposite fifths.',
+    initialAxisOffsetDeg: -22,
+    targetAxisAngleDeg: 0,
     targets: Object.freeze([
       Object.freeze({ id: 't2-1', stringId: 'str-2', stringKey: '2', targetP: 2 / 3, segRatio: '2:1', interval: 'Fifth', pitchRatio: '3:2' }),
       Object.freeze({ id: 't2-2', stringId: 'str-5', stringKey: '5', targetP: 1 / 3, segRatio: '1:2', interval: 'Fifth', pitchRatio: '3:2' }),
@@ -43,7 +48,9 @@ export const PUZZLE_LEVELS = Object.freeze([
   Object.freeze({
     id: 'lvl-3',
     name: 'Cathedral Triad',
-    description: 'Form a Fourth, Major 3rd, and Octave simultaneously.',
+    description: 'Align the +27° axis and form a Fourth, Major 3rd, and Octave.',
+    initialAxisOffsetDeg: 27,
+    targetAxisAngleDeg: 0,
     targets: Object.freeze([
       Object.freeze({ id: 't3-1', stringId: 'str-1', stringKey: '1', targetP: 3 / 4, segRatio: '3:1', interval: 'Fourth', pitchRatio: '4:3' }),
       Object.freeze({ id: 't3-2', stringId: 'str-3', stringKey: '3', targetP: 4 / 5, segRatio: '4:1', interval: 'Major 3rd', pitchRatio: '5:4' }),
@@ -53,7 +60,9 @@ export const PUZZLE_LEVELS = Object.freeze([
   Object.freeze({
     id: 'lvl-4',
     name: 'Rose Harmonics',
-    description: 'Align three shards to Major 6th, Fourth, and Minor 3rd.',
+    description: 'Level the -31° axis and tune Major 6th, Fourth, and Minor 3rd.',
+    initialAxisOffsetDeg: -31,
+    targetAxisAngleDeg: 0,
     targets: Object.freeze([
       Object.freeze({ id: 't4-1', stringId: 'str-2', stringKey: '2', targetP: 3 / 5, segRatio: '3:2', interval: 'Major 6th', pitchRatio: '5:3' }),
       Object.freeze({ id: 't4-2', stringId: 'str-4', stringKey: '4', targetP: 1 / 4, segRatio: '1:3', interval: 'Fourth', pitchRatio: '4:3' }),
@@ -63,7 +72,9 @@ export const PUZZLE_LEVELS = Object.freeze([
   Object.freeze({
     id: 'lvl-5',
     name: 'Grand Symmetry',
-    description: 'Lock all three shards in final harmonic balance.',
+    description: 'Bring the +24° axis home and lock all three harmonic ratios.',
+    initialAxisOffsetDeg: 24,
+    targetAxisAngleDeg: 0,
     targets: Object.freeze([
       Object.freeze({ id: 't5-1', stringId: 'str-1', stringKey: '1', targetP: 1 / 5, segRatio: '1:4', interval: 'Major 3rd', pitchRatio: '5:4' }),
       Object.freeze({ id: 't5-2', stringId: 'str-3', stringKey: '3', targetP: 2 / 5, segRatio: '2:3', interval: 'Major 6th', pitchRatio: '5:3' }),
@@ -168,8 +179,35 @@ export class PuzzleEngine {
      *   evaluation: ReturnType<typeof evaluateTargetRatio>,
      * }>} */
     this.targets = [];
+    /** @type {{
+     *   targetAngleRad: number,
+     *   initialOffsetDeg: number,
+     *   isAligned: boolean,
+     *   awarded: boolean,
+     *   errorDeg: number,
+     *   absErrorDeg: number,
+     *   accuracy: number,
+     *   direction: -1 | 0 | 1,
+     *   flash: number,
+     * }} */
+    this.axisChallenge = {
+      targetAngleRad: 0,
+      initialOffsetDeg: 0,
+      isAligned: true,
+      awarded: false,
+      errorDeg: 0,
+      absErrorDeg: 0,
+      accuracy: 1,
+      direction: 0,
+      flash: 0,
+    };
 
     this.loadLevel(0);
+  }
+
+  getInitialAxisAngleRad() {
+    const deg = this.getCurrentLevel().initialAxisOffsetDeg ?? 0;
+    return (deg * Math.PI) / 180;
   }
 
   getCurrentLevel() {
@@ -185,6 +223,20 @@ export class PuzzleEngine {
     const level = PUZZLE_LEVELS[this.levelIndex];
     this.levelSolved = false;
     this.celebrationTimer = 0;
+
+    const targetAngleRad = ((level.targetAxisAngleDeg ?? 0) * Math.PI) / 180;
+    this.axisChallenge = {
+      targetAngleRad,
+      initialOffsetDeg: level.initialAxisOffsetDeg ?? 0,
+      isAligned: false,
+      awarded: false,
+      errorDeg: level.initialAxisOffsetDeg ?? 0,
+      absErrorDeg: Math.abs(level.initialAxisOffsetDeg ?? 0),
+      accuracy: 0,
+      direction: (level.initialAxisOffsetDeg ?? 0) > 0 ? -1 : 1,
+      flash: 0,
+    };
+
     this.targets = level.targets.map((def) => ({
       ...def,
       lockProgress: 0,
@@ -197,20 +249,21 @@ export class PuzzleEngine {
   }
 
   /**
-   * Advance puzzle state against the current PhysicsWorld monochord strings.
-   * Returns newly locked targets and level completion flags so the controller
-   * can fire harmonic plucks and celebration ripples.
-   * @param {import('./physics.js').MonochordStringState[]} strings
+   * Advance puzzle state against monochord strings and optional symmetry axis state.
+   * @param {import('../physics/physics.js').MonochordStringState[]} strings
    * @param {number} dtSeconds
+   * @param {{ axisAngle: number, symmetryOrder: number } | null} [axisState]
    * @returns {{
    *   lockedTargets: Array<{ target: object, points: number, isPerfect: boolean }>,
+   *   axisJustAligned: boolean,
    *   levelJustSolved: boolean,
    *   levelBonus: number,
    * }}
    */
-  update(strings, dtSeconds) {
+  update(strings, dtSeconds, axisState = null) {
     const dt = Math.max(0, dtSeconds);
     const lockedTargets = [];
+    let axisJustAligned = false;
     let levelJustSolved = false;
     let levelBonus = 0;
 
@@ -219,6 +272,35 @@ export class PuzzleEngine {
     }
     if (this.lastRewardTimer > 0) {
       this.lastRewardTimer = Math.max(0, this.lastRewardTimer - dt);
+    }
+
+    this.axisChallenge.flash = this.axisChallenge.flash > 0.005
+      ? this.axisChallenge.flash * Math.exp(-2.8 * dt)
+      : 0;
+
+    // Evaluate adjustable symmetry axis alignment if provided
+    if (axisState) {
+      const axisEval = evaluateAxisAlignment(
+        axisState.axisAngle,
+        this.axisChallenge.targetAngleRad,
+        axisState.symmetryOrder
+      );
+      this.axisChallenge.isAligned = axisEval.isAligned;
+      this.axisChallenge.errorDeg = axisEval.errorDeg;
+      this.axisChallenge.absErrorDeg = axisEval.absErrorDeg;
+      this.axisChallenge.accuracy = axisEval.accuracy;
+      this.axisChallenge.direction = axisEval.direction;
+
+      if (!this.levelSolved && axisEval.isAligned && !this.axisChallenge.awarded) {
+        this.axisChallenge.awarded = true;
+        this.axisChallenge.flash = 1.0;
+        this.score += PUZZLE_CONFIG.axisAlignBonus;
+        this.lastRewardMessage = `Axis Aligned! +${PUZZLE_CONFIG.axisAlignBonus}`;
+        this.lastRewardTimer = 1.9;
+        axisJustAligned = true;
+      }
+    } else {
+      this.axisChallenge.isAligned = true;
     }
 
     for (const target of this.targets) {
@@ -263,7 +345,8 @@ export class PuzzleEngine {
       }
     }
 
-    if (!this.levelSolved && this.targets.length > 0 && this.targets.every((t) => t.locked)) {
+    const allTargetsLocked = this.targets.length > 0 && this.targets.every((t) => t.locked);
+    if (!this.levelSolved && allTargetsLocked && this.axisChallenge.isAligned) {
       this.levelSolved = true;
       this.completedCount += 1;
       levelJustSolved = true;
@@ -280,7 +363,7 @@ export class PuzzleEngine {
       this.lastRewardTimer = 3.2;
     }
 
-    return { lockedTargets, levelJustSolved, levelBonus };
+    return { lockedTargets, axisJustAligned, levelJustSolved, levelBonus };
   }
 
   /**

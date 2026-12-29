@@ -4,7 +4,7 @@
  * across the stained glass rose window, monochord strings, and symmetry shards.
  */
 
-import { APP_CONFIG, INTERACTION_CONFIG } from '../config.js';
+import { APP_CONFIG, AXIS_CONFIG, INTERACTION_CONFIG } from '../config.js';
 import { AssetManager } from '../assets/assets.js';
 import { PhysicsWorld, clamp, getChordHalfSpan } from '../physics/physics.js';
 import { InputManager } from '../input/input.js';
@@ -71,7 +71,7 @@ export class KaleidoGame {
       onPointerDown: (pointer) => this.handlePointerDown(pointer),
       onPointerMove: (pointer) => this.handlePointerMove(pointer),
       onPointerUp: () => this.handlePointerUp(),
-      onWheel: (deltaY) => this.handleWheel(deltaY),
+      onWheel: (deltaY, _pointer, shiftKey) => this.handleWheel(deltaY, shiftKey),
       getBounds: () => this.physics.bounds,
     });
     this.ui = new UIManager({
@@ -96,6 +96,7 @@ export class KaleidoGame {
   async init() {
     await this.assets.load();
     this.resize();
+    this.physics.setAxisAngle(this.puzzle.getInitialAxisAngleRad());
     this.mode = GAME_MODES.ACTIVE;
     this.syncUiLabels();
     this.startLoop();
@@ -181,6 +182,13 @@ export class KaleidoGame {
   handlePointerDown(pointer) {
     if (!pointer.primaryDown) return;
 
+    // 1. Grab the outer-rim axis rotation handle first if clicked
+    if (this.physics.hitTestAxisHandle(pointer.xRatio, pointer.yRatio)) {
+      this.physics.axisHandleDragging = true;
+      this.updateCursor(pointer);
+      return;
+    }
+
     const shardIdx = this.physics.hitTestShard(pointer.xRatio, pointer.yRatio);
     if (shardIdx !== -1) {
       this.draggedShardIndex = shardIdx;
@@ -218,6 +226,13 @@ export class KaleidoGame {
    * @param {import('../input/input.js').PointerState} pointer
    */
   handlePointerMove(pointer) {
+    if (this.physics.axisHandleDragging) {
+      const angle = Math.atan2(pointer.yRatio, pointer.xRatio) + Math.PI / 2;
+      this.physics.setAxisAngle(angle);
+      this.updateCursor(pointer);
+      return;
+    }
+
     if (this.draggedShardIndex !== -1) {
       this.physics.setShardDragTarget(
         this.draggedShardIndex,
@@ -270,6 +285,10 @@ export class KaleidoGame {
    * Pointer up: drop any dragged shard or release any bowed monochord string.
    */
   handlePointerUp() {
+    if (this.physics.axisHandleDragging) {
+      this.physics.axisHandleDragging = false;
+    }
+
     if (this.draggedShardIndex !== -1) {
       this.physics.endShardDrag(this.draggedShardIndex);
       this.draggedShardIndex = -1;
@@ -294,21 +313,26 @@ export class KaleidoGame {
   }
 
   /**
-   * Mouse wheel rotates the selected symmetry shard slightly.
+   * Mouse wheel rotates the selected shard; Shift+Wheel rotates symmetry axes.
    * @param {number} deltaY
+   * @param {boolean} [shiftKey]
    */
-  handleWheel(deltaY) {
+  handleWheel(deltaY, shiftKey = false) {
     if (deltaY === 0) return;
     const dir = deltaY > 0 ? 1 : -1;
-    this.physics.rotateSelectedShard(dir * INTERACTION_CONFIG.shardRotationWheelStep);
+    if (shiftKey) {
+      this.physics.rotateAxesBy(dir * AXIS_CONFIG.wheelRotateStep);
+    } else {
+      this.physics.rotateSelectedShard(dir * INTERACTION_CONFIG.shardRotationWheelStep);
+    }
   }
 
   /**
-   * Update cursor hint to communicate shard grabbing and string plucking.
+   * Update cursor hint to communicate axis rotation, shard grabbing, and string plucking.
    * @param {import('../input/input.js').PointerState} pointer
    */
   updateCursor(pointer) {
-    if (this.draggedShardIndex !== -1) {
+    if (this.physics.axisHandleDragging || this.draggedShardIndex !== -1) {
       this.canvas.style.cursor = 'grabbing';
       return;
     }
@@ -317,7 +341,7 @@ export class KaleidoGame {
       return;
     }
     if (pointer.inside) {
-      if (this.physics.shards.some((s) => s.hovered)) {
+      if (this.physics.axisHandleHovered || this.physics.shards.some((s) => s.hovered)) {
         this.canvas.style.cursor = 'grab';
         return;
       }
@@ -359,6 +383,7 @@ export class KaleidoGame {
     } else {
       this.puzzle.resetCurrentLevel();
     }
+    this.physics.setAxisAngle(this.puzzle.getInitialAxisAngleRad());
     this.roseRenderer.bake(this.physics.bounds, this.dpr);
     this.syncUiLabels();
   }
@@ -373,6 +398,7 @@ export class KaleidoGame {
       this.puzzle.nextLevel();
       this.physics.resetEntities();
     }
+    this.physics.setAxisAngle(this.puzzle.getInitialAxisAngleRad());
     this.syncUiLabels();
   }
 
@@ -434,18 +460,37 @@ export class KaleidoGame {
   update(dtSeconds, timestampMs) {
     const clampedDt = clamp(dtSeconds, 0, APP_CONFIG.maxFrameDeltaSeconds);
 
-    // Apply smooth velocity-based keyboard movement vector in PhysicsWorld.fixedStep
-    if (this.draggedShardIndex === -1) {
+    // Apply smooth velocity-based keyboard movement & axis rotation vectors
+    if (this.draggedShardIndex === -1 && !this.physics.axisHandleDragging) {
       const move = this.input.getMoveVector();
       this.physics.setKeyboardMoveVector(move.x, move.y);
+      this.physics.setAxisRotateInput(this.input.getAxisRotateInput());
     } else {
       this.physics.setKeyboardMoveVector(0, 0);
+      this.physics.setAxisRotateInput(0);
     }
 
     this.physics.step(clampedDt);
 
-    // Advance exact ratio puzzle evaluation & fire reward feedback
-    const puzzleEvents = this.puzzle.update(this.physics.strings, clampedDt);
+    // Advance exact ratio & symmetry axis puzzle evaluation
+    const puzzleEvents = this.puzzle.update(this.physics.strings, clampedDt, {
+      axisAngle: this.physics.axisAngle,
+      symmetryOrder: this.physics.symmetryOrder,
+    });
+
+    if (puzzleEvents.axisJustAligned) {
+      this.physics.ripples.push({
+        kind: 'ratio',
+        xRatio: 0,
+        yRatio: 0,
+        angleRadians: 0,
+        colorKey: 'emerald',
+        age: 0,
+        duration: 1.0,
+        strength: 1.15,
+        mirrored: false,
+      });
+    }
     for (const { target, isPerfect } of puzzleEvents.lockedTargets) {
       const str = this.physics.strings.find((s) => s.id === target.stringId);
       if (str) {
@@ -538,6 +583,10 @@ export class KaleidoGame {
         ? `← Ebb ${tidePct}%`
         : 'Slack';
 
+    const axisLabel = this.puzzle.axisChallenge.isAligned
+      ? 'Aligned'
+      : `${this.puzzle.axisChallenge.errorDeg > 0 ? '+' : ''}${Math.round(this.puzzle.axisChallenge.errorDeg)}°`;
+
     this.ui.update(timestampMs, {
       mode: this.mode,
       width: this.width,
@@ -548,6 +597,7 @@ export class KaleidoGame {
       score: this.puzzle.score,
       targetsLocked: `${this.puzzle.getLockedCount()} / ${this.puzzle.targets.length}`,
       accuracy: `${Math.round(this.puzzle.getAverageAccuracy() * 100)}%`,
+      axisLabel,
       tideLabel,
       symmetryOrder: this.physics.symmetryOrder,
       selectedShard: selected ? selected.name : 'None',

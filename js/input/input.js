@@ -166,7 +166,7 @@ export class InputManager {
   /** @param {WheelEvent} event */
   onWheel(event) {
     this.pointer.wheelDeltaY = event.deltaY;
-    this.onWheelCallback(event.deltaY, this.pointer);
+    this.onWheelCallback(event.deltaY, this.pointer, Boolean(event.shiftKey));
   }
 
   /** @param {KeyboardEvent} event */
@@ -218,6 +218,18 @@ export class InputManager {
     if (this.keysDown.has('ArrowUp') || this.keysDown.has('KeyW')) y -= 1;
     if (this.keysDown.has('ArrowDown') || this.keysDown.has('KeyS')) y += 1;
     return { x, y };
+  }
+
+  /**
+   * Read rotational input for adjustable symmetry axes:
+   * Z / [ rotates CCW (-1), X / ] rotates CW (+1).
+   * @returns {number}
+   */
+  getAxisRotateInput() {
+    let dir = 0;
+    if (this.keysDown.has('KeyZ') || this.keysDown.has('BracketLeft')) dir -= 1;
+    if (this.keysDown.has('KeyX') || this.keysDown.has('BracketRight')) dir += 1;
+    return dir;
   }
 
   /**

@@ -39,6 +39,7 @@ export class UIManager {
       infoScore: document.getElementById('info-score'),
       infoTargets: document.getElementById('info-targets'),
       infoAccuracy: document.getElementById('info-accuracy'),
+      infoAxis: document.getElementById('info-axis'),
       infoTide: document.getElementById('info-tide'),
       infoSymmetry: document.getElementById('info-symmetry'),
       infoShard: document.getElementById('info-shard'),
@@ -197,6 +198,7 @@ export class UIManager {
    *   score: number,
    *   targetsLocked: string,
    *   accuracy: string,
+   *   axisLabel: string,
    *   tideLabel: string,
    *   symmetryOrder: number,
    *   selectedShard: string,
@@ -220,6 +222,7 @@ export class UIManager {
     if (elements.infoScore) elements.infoScore.textContent = `${state.score} pts`;
     if (elements.infoTargets) elements.infoTargets.textContent = state.targetsLocked;
     if (elements.infoAccuracy) elements.infoAccuracy.textContent = state.accuracy;
+    if (elements.infoAxis) elements.infoAxis.textContent = state.axisLabel;
     if (elements.infoTide) elements.infoTide.textContent = state.tideLabel;
     if (elements.infoSymmetry) elements.infoSymmetry.textContent = `${state.symmetryOrder}-fold`;
     if (elements.infoShard) elements.infoShard.textContent = state.selectedShard;

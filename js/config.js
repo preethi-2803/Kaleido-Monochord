@@ -173,6 +173,18 @@ export const TIDE_CONFIG = Object.freeze({
 });
 
 /**
+ * Adjustable symmetry axis & shard alignment tuning constants.
+ */
+export const AXIS_CONFIG = Object.freeze({
+  keyboardRotateSpeed: 1.45, // Radians / sec when holding Z/X or [/]
+  rotateDamping: 8.5, // Smooth angular stop when key released
+  wheelRotateStep: Math.PI / 36, // 5 deg per Shift+Wheel notch
+  alignToleranceDeg: 4.5, // ±4.5° counts as aligned with target rose symmetry
+  shardValidDistanceRatio: 0.068, // Max perpendicular distance (in R) to count as valid on-axis
+  handleHitRadiusRatio: 0.085, // Grab radius for the outer-rim axis rotation knob
+});
+
+/**
  * Default shortcut bindings mapped to descriptive actions.
  */
 export const KEY_BINDINGS = Object.freeze({

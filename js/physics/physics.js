@@ -5,6 +5,7 @@
 
 import {
   APP_CONFIG,
+  AXIS_CONFIG,
   DEFAULT_SYMMETRY_ORDER,
   HARMONIC_DIVISIONS,
   INITIAL_SHARDS,
@@ -434,6 +435,130 @@ export function getShardSymmetryCopies(point, symmetryOrder) {
 }
 
 /**
+ * Wrap any angle difference into the shortest signed range [-PI, PI].
+ * @param {number} a
+ * @param {number} b
+ * @returns {number}
+ */
+export function normalizeAngleDiff(a, b) {
+  let diff = (a - b) % TWO_PI;
+  if (diff > Math.PI) diff -= TWO_PI;
+  if (diff < -Math.PI) diff += TWO_PI;
+  return diff;
+}
+
+/**
+ * Evaluate rotational alignment of the current N-fold symmetry axes against a target angle.
+ * Accounts for rotational symmetry equivalence (every 360° / N repeats cleanly).
+ * @param {number} axisAngle
+ * @param {number} targetAngle
+ * @param {number} symmetryOrder
+ * @param {number} [toleranceDeg]
+ * @returns {{
+ *   errorRad: number,
+ *   errorDeg: number,
+ *   absErrorDeg: number,
+ *   accuracy: number,
+ *   isAligned: boolean,
+ *   direction: -1 | 0 | 1,
+ * }}
+ */
+export function evaluateAxisAlignment(
+  axisAngle,
+  targetAngle,
+  symmetryOrder,
+  toleranceDeg = AXIS_CONFIG.alignToleranceDeg
+) {
+  const step = TWO_PI / Math.max(1, Math.round(symmetryOrder));
+  let err = (axisAngle - targetAngle) % step;
+  if (err > step * 0.5) err -= step;
+  if (err < -step * 0.5) err += step;
+
+  const errorDeg = (err * 180) / Math.PI;
+  const absErrorDeg = Math.abs(errorDeg);
+  const isAligned = absErrorDeg <= toleranceDeg;
+  const accuracy = isAligned ? clamp(1 - absErrorDeg / toleranceDeg, 0, 1) : 0;
+  // Positive error means rotated CW past target -> hint CCW (-1)
+  const direction = isAligned ? 0 : (err > 0 ? -1 : 1);
+
+  return {
+    errorRad: err,
+    errorDeg,
+    absErrorDeg,
+    accuracy,
+    isAligned,
+    direction,
+  };
+}
+
+/**
+ * Evaluate whether a shard lies validly along any active symmetry axis ray.
+ * Uses perpendicular distance so validation is fair both near center and rim.
+ * @param {{ xRatio: number, yRatio: number }} shard
+ * @param {number} axisAngle
+ * @param {number} symmetryOrder
+ * @param {number} [maxDistance]
+ * @returns {{
+ *   isValid: boolean,
+ *   nearestAxisAngle: number,
+ *   closestXRatio: number,
+ *   closestYRatio: number,
+ *   distance: number,
+ *   angularOffsetDeg: number,
+ *   accuracy: number,
+ * }}
+ */
+export function evaluateShardAxisAlignment(
+  shard,
+  axisAngle,
+  symmetryOrder,
+  maxDistance = AXIS_CONFIG.shardValidDistanceRatio
+) {
+  const count = Math.max(1, Math.round(symmetryOrder));
+  const step = TWO_PI / count;
+
+  let bestDist = Infinity;
+  let bestAngle = -Math.PI / 2 + axisAngle;
+  let bestClosestX = 0;
+  let bestClosestY = 0;
+  let bestAngDeg = 0;
+
+  for (let i = 0; i < count; i += 1) {
+    const theta = -Math.PI / 2 + axisAngle + i * step;
+    const dx = Math.cos(theta);
+    const dy = Math.sin(theta);
+
+    // Project shard onto the axis ray (clamped inside the rose radius)
+    const proj = clamp(shard.xRatio * dx + shard.yRatio * dy, 0, ROSE_GEOMETRY.shardBoundaryRatio);
+    const cx = dx * proj;
+    const cy = dy * proj;
+    const dist = Math.hypot(shard.xRatio - cx, shard.yRatio - cy);
+
+    if (dist < bestDist) {
+      bestDist = dist;
+      bestAngle = theta;
+      bestClosestX = cx;
+      bestClosestY = cy;
+      const shardAngle = Math.atan2(shard.yRatio, shard.xRatio);
+      bestAngDeg = Math.abs((normalizeAngleDiff(shardAngle, theta) * 180) / Math.PI);
+    }
+  }
+
+  const isValid = bestDist <= maxDistance;
+  const accuracy = isValid ? clamp(1 - bestDist / maxDistance, 0, 1) : 0;
+
+  return {
+    isValid,
+    nearestAxisAngle: bestAngle,
+    closestXRatio: bestClosestX,
+    closestYRatio: bestClosestY,
+    distance: bestDist,
+    angularOffsetDeg: bestAngDeg,
+    accuracy,
+  };
+}
+
+/**
  * Clamp a numeric value within [min, max].
  * @param {number} value
  * @param {number} min
@@ -476,6 +601,16 @@ export class PhysicsWorld {
 
     /** @type {number} */
     this.symmetryOrder = DEFAULT_SYMMETRY_ORDER;
+    /** @type {number} */
+    this.axisAngle = 0; // Radians; 0 puts primary ray vertically at top (-PI/2)
+    /** @type {number} */
+    this.axisVelocity = 0;
+    /** @type {number} */
+    this.axisRotateInput = 0; // -1 CCW, +1 CW
+    /** @type {boolean} */
+    this.axisHandleHovered = false;
+    /** @type {boolean} */
+    this.axisHandleDragging = false;
     /** @type {number} */
     this.selectedShardIndex = 0;
     /** @type {{ x: number, y: number }} */
@@ -635,6 +770,8 @@ export class PhysicsWorld {
       isMoving: false,
       touchingBoundary: false,
       dividingStringId: null,
+      axisValid: true,
+      axisAlignment: evaluateShardAxisAlignment(def, this.axisAngle, this.symmetryOrder),
       hitFlash: 0,
       boundaryFlash: 0,
       trail: [],
@@ -650,8 +787,69 @@ export class PhysicsWorld {
     this.lastCollisionLabel = 'None';
     this.lastCollisionTimestamp = -10;
 
-    // Evaluate initial shard divider placement cleanly
+    // Evaluate initial shard divider placement & axis validity cleanly
     this.updateStringDivisions();
+    this.updateShardAxisValidity();
+  }
+
+  /**
+   * Recompute valid/invalid symmetry-axis alignment state for every shard.
+   */
+  updateShardAxisValidity() {
+    for (const shard of this.shards) {
+      const result = evaluateShardAxisAlignment(shard, this.axisAngle, this.symmetryOrder);
+      shard.axisAlignment = result;
+      shard.axisValid = result.isValid;
+    }
+  }
+
+  /**
+   * Set the rotational input direction (-1 CCW, 0 none, +1 CW) applied smoothly in `fixedStep`.
+   * @param {number} dir
+   */
+  setAxisRotateInput(dir) {
+    this.axisRotateInput = clamp(dir, -1, 1);
+  }
+
+  /**
+   * Set the symmetry axis angle directly in radians (used by drag handle or puzzle initialization).
+   * @param {number} angleRadians
+   */
+  setAxisAngle(angleRadians) {
+    this.axisAngle = angleRadians % TWO_PI;
+    this.updateShardAxisValidity();
+  }
+
+  /**
+   * Rotate the symmetry axes by a relative delta in radians.
+   * @param {number} deltaRadians
+   */
+  rotateAxesBy(deltaRadians) {
+    this.setAxisAngle(this.axisAngle + deltaRadians);
+  }
+
+  /**
+   * Return normalized coordinates of the draggable outer-rim axis rotation handle.
+   * @returns {{ xRatio: number, yRatio: number }}
+   */
+  getAxisHandlePosition() {
+    const theta = -Math.PI / 2 + this.axisAngle;
+    const r = ROSE_GEOMETRY.shardBoundaryRatio;
+    return {
+      xRatio: Math.cos(theta) * r,
+      yRatio: Math.sin(theta) * r,
+    };
+  }
+
+  /**
+   * Hit-test whether a normalized pointer point lies on the outer-rim axis rotation knob.
+   * @param {number} xRatio
+   * @param {number} yRatio
+   * @returns {boolean}
+   */
+  hitTestAxisHandle(xRatio, yRatio) {
+    const handle = this.getAxisHandlePosition();
+    return Math.hypot(xRatio - handle.xRatio, yRatio - handle.yRatio) <= AXIS_CONFIG.handleHitRadiusRatio;
   }
 
   /**
@@ -744,6 +942,7 @@ export class PhysicsWorld {
     const currentIdx = SYMMETRY_ORDERS.indexOf(this.symmetryOrder);
     const nextIdx = (currentIdx + 1) % SYMMETRY_ORDERS.length;
     this.symmetryOrder = SYMMETRY_ORDERS[nextIdx];
+    this.updateShardAxisValidity();
     return this.symmetryOrder;
   }
 
@@ -787,6 +986,7 @@ export class PhysicsWorld {
 
     const hitBoundary = this.resolveBoundaryCollision(shard);
     this.updateStringDivisions();
+    this.updateShardAxisValidity();
     if (pluckOnCross) {
       this.detectStringCollisions(shard, shard.prevXRatio, shard.prevYRatio);
     }
@@ -1216,7 +1416,13 @@ export class PhysicsWorld {
   updateHover(xRatio, yRatio, inside) {
     for (const shard of this.shards) shard.hovered = false;
     for (const str of this.strings) str.hovered = false;
+    this.axisHandleHovered = false;
     if (!inside) return;
+
+    if (this.hitTestAxisHandle(xRatio, yRatio)) {
+      this.axisHandleHovered = true;
+      return;
+    }
 
     const shardIdx = this.hitTestShard(xRatio, yRatio);
     if (shardIdx !== -1) {
@@ -1243,6 +1449,21 @@ export class PhysicsWorld {
 
     // 0. Advance reversing ebb/flood tide current cycle & ribbons
     this.updateTideState(dt);
+
+    // 0b. Smooth keyboard rotation for adjustable symmetry axes
+    if (!this.axisHandleDragging) {
+      if (this.axisRotateInput !== 0) {
+        const targetVel = this.axisRotateInput * AXIS_CONFIG.keyboardRotateSpeed;
+        const blend = clamp(1 - Math.exp(-AXIS_CONFIG.rotateDamping * dt), 0, 1);
+        this.axisVelocity += (targetVel - this.axisVelocity) * blend;
+      } else {
+        this.axisVelocity *= Math.exp(-AXIS_CONFIG.rotateDamping * dt);
+        if (Math.abs(this.axisVelocity) < 0.004) this.axisVelocity = 0;
+      }
+      if (this.axisVelocity !== 0) {
+        this.axisAngle = (this.axisAngle + this.axisVelocity * dt) % TWO_PI;
+      }
+    }
 
     const shardDrag = Math.exp(-INTERACTION_CONFIG.shardDamping * dt);
     const flashDecay = Math.exp(-5.0 * dt);
@@ -1316,8 +1537,9 @@ export class PhysicsWorld {
       shard.boundaryFlash = shard.boundaryFlash > 0.005 ? shard.boundaryFlash * flashDecay : 0;
     });
 
-    // 2. Refresh shard-to-string division bridges & exact ratio detection
+    // 2. Refresh shard-to-string division bridges, exact ratios & axis validity
     this.updateStringDivisions();
+    this.updateShardAxisValidity();
 
     // 3. Decay rim highlight
     this.boundaryGlow = this.boundaryGlow > 0.004 ? this.boundaryGlow * Math.exp(-3.8 * dt) : 0;
@@ -1407,6 +1629,11 @@ export class PhysicsWorld {
     this.accumulator = 0;
     this.elapsed = 0;
     this.symmetryOrder = DEFAULT_SYMMETRY_ORDER;
+    this.axisAngle = 0;
+    this.axisVelocity = 0;
+    this.axisRotateInput = 0;
+    this.axisHandleDragging = false;
+    this.axisHandleHovered = false;
     this.tidePhase = Math.PI * 0.32;
     this.initTideParticles();
     this.updateTideState(0);
