@@ -89,6 +89,7 @@ export class UIManager {
 
       howtoOverlay: document.getElementById('howto-overlay'),
       btnHowToPlay: document.getElementById('btn-howto-play'),
+      btnHowToLevels: document.getElementById('btn-howto-levels'),
       btnHowToBack: document.getElementById('btn-howto-back'),
 
       settingsOverlay: document.getElementById('settings-overlay'),
@@ -159,6 +160,7 @@ export class UIManager {
       pauseTide: document.getElementById('pause-tide'),
       btnResume: document.getElementById('btn-resume'),
       btnPauseRestart: document.getElementById('btn-pause-restart'),
+      btnPauseHowTo: document.getElementById('btn-pause-howto'),
       btnPauseSettings: document.getElementById('btn-pause-settings'),
       btnPauseMenu: document.getElementById('btn-pause-menu'),
 
@@ -251,6 +253,7 @@ export class UIManager {
     this.elements.btnMenuHowTo?.addEventListener('click', this.handleOpenHowToClick);
     this.elements.btnMenuSettings?.addEventListener('click', this.handleOpenSettingsClick);
     this.elements.btnHowToPlay?.addEventListener('click', this.handleMenuPlayClick);
+    this.elements.btnHowToLevels?.addEventListener('click', this.handleOpenLevelsClick);
     this.elements.btnHowToBack?.addEventListener('click', this.handleCloseHowToClick);
     this.elements.btnSettingsMute?.addEventListener('click', this.handleMuteClick);
     this.elements.sliderSettingsMusic?.addEventListener('input', this.handleMusicInput);
@@ -271,6 +274,7 @@ export class UIManager {
     this.elements.btnLevelsStart1?.addEventListener('click', this.handleStartLevel1Click);
     this.elements.btnLevelsMenu?.addEventListener('click', this.handleReturnToMenuClick);
     this.elements.btnPauseLevels?.addEventListener('click', this.handleOpenLevelsClick);
+    this.elements.btnPauseHowTo?.addEventListener('click', this.handleOpenHowToClick);
     this.elements.btnPauseSettings?.addEventListener('click', this.handleOpenSettingsClick);
     this.elements.btnPauseMenu?.addEventListener('click', this.handleReturnToMenuClick);
     this.elements.btnTide?.addEventListener('click', this.handleTideClick);
@@ -837,6 +841,7 @@ export class UIManager {
     this.elements.btnMenuHowTo?.removeEventListener('click', this.handleOpenHowToClick);
     this.elements.btnMenuSettings?.removeEventListener('click', this.handleOpenSettingsClick);
     this.elements.btnHowToPlay?.removeEventListener('click', this.handleMenuPlayClick);
+    this.elements.btnHowToLevels?.removeEventListener('click', this.handleOpenLevelsClick);
     this.elements.btnHowToBack?.removeEventListener('click', this.handleCloseHowToClick);
     this.elements.btnSettingsMute?.removeEventListener('click', this.handleMuteClick);
     this.elements.sliderSettingsMusic?.removeEventListener('input', this.handleMusicInput);
@@ -857,6 +862,7 @@ export class UIManager {
     this.elements.btnLevelsStart1?.removeEventListener('click', this.handleStartLevel1Click);
     this.elements.btnLevelsMenu?.removeEventListener('click', this.handleReturnToMenuClick);
     this.elements.btnPauseLevels?.removeEventListener('click', this.handleOpenLevelsClick);
+    this.elements.btnPauseHowTo?.removeEventListener('click', this.handleOpenHowToClick);
     this.elements.btnPauseSettings?.removeEventListener('click', this.handleOpenSettingsClick);
     this.elements.btnPauseMenu?.removeEventListener('click', this.handleReturnToMenuClick);
     this.elements.btnTide?.removeEventListener('click', this.handleTideClick);

@@ -155,7 +155,7 @@
         </div>
       </section>
 
-      <!-- How to Play Modal -->
+      <!-- Rich How to Play Screen with Visual Control Demonstrations -->
       <section
         id="howto-overlay"
         class="outcome-overlay"
@@ -164,29 +164,136 @@
         aria-modal="true"
         aria-labelledby="howto-title"
       >
-        <div class="submodal-card">
-          <h2 id="howto-title" class="outcome-title">How to Play</h2>
-          <p class="outcome-subtitle">Tune the stained glass rose window to perfect harmonic symmetry.</p>
-          <div class="howto-grid">
-            <div class="howto-item">
-              <strong class="howto-head">1. Move Shards</strong>
-              <p class="howto-body">Drag any jewel shard or use <kbd>WASD</kbd> / Arrow keys. Press <kbd>Tab</kbd>, <kbd>Q</kbd>, or <kbd>E</kbd> to switch shards.</p>
-            </div>
-            <div class="howto-item">
-              <strong class="howto-head">2. Divide &amp; Lock Ratios</strong>
-              <p class="howto-body">Place a shard on a glowing monochord string and hold steady on target ratio notches (<kbd>1</kbd>&ndash;<kbd>6</kbd> or <kbd>Space</kbd> to pluck).</p>
-            </div>
-            <div class="howto-item">
-              <strong class="howto-head">3. Align Symmetry Axes</strong>
-              <p class="howto-body">Drag the outer-rim diamond knob or press <kbd>Z</kbd> / <kbd>X</kbd> until axes turn emerald at <kbd>0&deg;</kbd>.</p>
-            </div>
-            <div class="howto-item">
-              <strong class="howto-head">4. Master Tides &amp; Hazards</strong>
-              <p class="howto-body">Watch reversing Flood (&rarr;) / Ebb (&larr;) currents (<kbd>T</kbd> to flip). On Levels 3&ndash;5, dodge moving shards and beat the clock!</p>
-            </div>
+        <div class="submodal-card howto-card">
+          <div class="howto-header">
+            <span class="outcome-badge">Player Guide</span>
+            <h2 id="howto-title" class="outcome-title">How to Play</h2>
+            <p class="outcome-subtitle">Learn shard movement, monochord string ratios, symmetry axes, and reversing tides.</p>
           </div>
+
+          <div class="howto-grid">
+            <!-- 1. Shard Movement & Control Demo -->
+            <article class="howto-item">
+              <div class="howto-demo" aria-hidden="false">
+                <svg class="demo-svg" viewBox="0 0 220 74" role="img" aria-label="Animated demonstration of a shard gliding smoothly to a valid symmetry position">
+                  <circle cx="110" cy="37" r="30" fill="none" stroke="rgba(232,184,92,0.28)" stroke-dasharray="4 4" stroke-width="1.2"/>
+                  <line x1="36" y1="37" x2="184" y2="37" stroke="rgba(255,255,255,0.18)" stroke-dasharray="3 5" stroke-width="1.2"/>
+                  <line x1="68" y1="37" x2="146" y2="37" stroke="rgba(255,226,148,0.65)" stroke-dasharray="4 3" stroke-width="1.5"/>
+                  <polygon points="150,37 142,32.5 142,41.5" fill="#ffe294"/>
+                  <g class="demo-shard-glide">
+                    <circle cx="64" cy="37" r="14" fill="none" stroke="#6ef2c4" stroke-width="1.6"/>
+                    <polygon points="64,25 72,37 64,49 56,37" fill="#f2b857" stroke="#090a10" stroke-width="1.2"/>
+                  </g>
+                </svg>
+              </div>
+              <strong class="howto-head">1. Shard Movement</strong>
+              <p class="howto-body">
+                Drag any jewel shard smoothly or move with <kbd>WASD</kbd> / Arrow keys. Press <kbd>Tab</kbd>, <kbd>Q</kbd>, or <kbd>E</kbd> to switch shards, and scroll the mouse wheel to rotate them.
+              </p>
+              <p class="howto-tip">
+                <span class="chip-inline chip-valid">Emerald ring</span> = valid on-axis &nbsp;&middot;&nbsp;
+                <span class="chip-inline chip-invalid">Coral dashed</span> = off-axis
+              </p>
+            </article>
+
+            <!-- 2. String Ratios & Division Demo -->
+            <article class="howto-item">
+              <div class="howto-demo">
+                <svg class="demo-svg" viewBox="0 0 220 74" role="img" aria-label="Animated demonstration of a monochord string vibrating and divided at a 1:1 ratio">
+                  <line x1="22" y1="39" x2="198" y2="39" stroke="rgba(255,255,255,0.22)" stroke-width="1.4"/>
+                  <!-- Harmonic notch ticks -->
+                  <line x1="80" y1="31" x2="80" y2="47" stroke="rgba(235,214,168,0.45)" stroke-width="1.2"/>
+                  <line x1="110" y1="27" x2="110" y2="51" stroke="#ffe494" stroke-width="1.8"/>
+                  <line x1="140" y1="31" x2="140" y2="47" stroke="rgba(235,214,168,0.45)" stroke-width="1.2"/>
+                  <!-- Vibrating left & right divided segments -->
+                  <path class="demo-wave-left" d="M22,39 Q66,18 110,39" fill="none" stroke="#6eeaf5" stroke-width="2.2"/>
+                  <path class="demo-wave-right" d="M110,39 Q154,60 198,39" fill="none" stroke="#ffe08a" stroke-width="2.2"/>
+                  <!-- Fixed brass pegs -->
+                  <circle cx="22" cy="39" r="4.5" fill="#e6c278" stroke="#090a10" stroke-width="1.2"/>
+                  <circle cx="198" cy="39" r="4.5" fill="#e6c278" stroke="#090a10" stroke-width="1.2"/>
+                  <!-- Sliding divider bridge node -->
+                  <g class="demo-bridge-slide">
+                    <polygon points="110,31 116,39 110,47 104,39" fill="#fff2c4" stroke="#090a10" stroke-width="1.2"/>
+                  </g>
+                  <text x="110" y="18" text-anchor="middle" fill="#ffefc0" font-family="ui-monospace, monospace" font-size="10" font-weight="700">1:1 · Octave (2:1)</text>
+                  <text x="66" y="64" text-anchor="middle" fill="#a8e8f5" font-family="ui-monospace, monospace" font-size="9">L</text>
+                  <text x="154" y="64" text-anchor="middle" fill="#ffe6a8" font-family="ui-monospace, monospace" font-size="9">R</text>
+                </svg>
+              </div>
+              <strong class="howto-head">2. String Ratios &amp; Division</strong>
+              <p class="howto-body">
+                Seat a shard on any monochord string to divide it into left (<strong>L</strong>) and right (<strong>R</strong>) segments. Slide onto glowing ratio notches (<strong>1:1</strong>, <strong>2:1</strong>, <strong>3:1</strong>, <strong>3:2</strong>, <strong>4:1</strong>, <strong>5:1</strong>) and hold steady until the lock ring fills.
+              </p>
+              <p class="howto-tip">Shorter segments vibrate faster! Press <kbd>1</kbd>&ndash;<kbd>6</kbd>, <kbd>Space</kbd>, or swipe to pluck.</p>
+            </article>
+
+            <!-- 3. Symmetry Axis Alignment Demo -->
+            <article class="howto-item">
+              <div class="howto-demo">
+                <svg class="demo-svg" viewBox="0 0 220 74" role="img" aria-label="Animated demonstration of misaligned coral symmetry axes rotating into aligned emerald position">
+                  <circle cx="110" cy="37" r="28" fill="none" stroke="rgba(232,184,92,0.34)" stroke-width="1.4"/>
+                  <!-- Target emerald ghost reference axes -->
+                  <line x1="110" y1="9" x2="110" y2="65" stroke="rgba(104,238,192,0.45)" stroke-dasharray="3 4" stroke-width="1.5"/>
+                  <line x1="82" y1="37" x2="138" y2="37" stroke="rgba(104,238,192,0.45)" stroke-dasharray="3 4" stroke-width="1.5"/>
+                  <!-- Rotating axis group -->
+                  <g class="demo-axis-rotate">
+                    <line x1="110" y1="9" x2="110" y2="65" stroke="#ff9c8a" stroke-width="2"/>
+                    <polygon points="110,4 115,9 110,14 105,9" fill="#ffab85" stroke="#090a10" stroke-width="1.1"/>
+                  </g>
+                  <text x="166" y="32" fill="#ffd0c4" font-family="ui-monospace, monospace" font-size="9" font-weight="700">+18°</text>
+                  <text x="166" y="48" fill="#a8ffe0" font-family="ui-monospace, monospace" font-size="9" font-weight="700">✓ 0°</text>
+                </svg>
+              </div>
+              <strong class="howto-head">3. Symmetry Axis Alignment</strong>
+              <p class="howto-body">
+                Every level starts with a tilted rose axis. Drag the top diamond <strong>rim knob</strong>, hold <kbd>Z</kbd>/<kbd>X</kbd> (<kbd>[</kbd>/<kbd>]</kbd>), or use <kbd>Shift</kbd>+Wheel until active axes lock onto the emerald reference lines.
+              </p>
+              <p class="howto-tip">On Levels 4&ndash;5, misaligned axes gently drift until aligned!</p>
+            </article>
+
+            <!-- 4. Ebb & Flood Tide Mechanics Demo -->
+            <article class="howto-item">
+              <div class="howto-demo">
+                <svg class="demo-svg" viewBox="0 0 220 74" role="img" aria-label="Visual demonstration of reversing Flood rightward and Ebb leftward tide currents">
+                  <!-- Upper Flood -> aqua flow -->
+                  <g class="demo-tide-right">
+                    <line x1="30" y1="26" x2="112" y2="26" stroke="#5ee6f5" stroke-width="2.4" stroke-linecap="round"/>
+                    <polygon points="118,26 108,21 108,31" fill="#5ee6f5"/>
+                  </g>
+                  <text x="130" y="29" fill="#baf6ff" font-family="ui-monospace, monospace" font-size="10" font-weight="700">FLOOD →</text>
+                  <!-- Slack center divider -->
+                  <line x1="24" y1="39" x2="196" y2="39" stroke="rgba(232,196,122,0.3)" stroke-dasharray="3 5" stroke-width="1"/>
+                  <!-- Lower Ebb <- violet flow -->
+                  <g class="demo-tide-left">
+                    <line x1="108" y1="53" x2="190" y2="53" stroke="#b49eff" stroke-width="2.4" stroke-linecap="round"/>
+                    <polygon points="102,53 112,48 112,58" fill="#b49eff"/>
+                  </g>
+                  <text x="30" y="56" fill="#e0d6ff" font-family="ui-monospace, monospace" font-size="10" font-weight="700">← EBB</text>
+                </svg>
+              </div>
+              <strong class="howto-head">4. Ebb &amp; Flood Tides</strong>
+              <p class="howto-body">
+                Aqua <strong>Flood (&rarr;)</strong> currents push free shards right; violet <strong>Ebb (&larr;)</strong> currents pull left, pausing briefly at <strong>Slack</strong>. Seated bridge shards grip strings to protect ratio locks.
+              </p>
+              <p class="howto-tip">Press <kbd>T</kbd> to flip tides anytime. Dodge moving shards on Levels 3&ndash;5!</p>
+            </article>
+          </div>
+
+          <!-- Compact Control Keycap Quick Reference -->
+          <div class="howto-keys-bar" aria-label="Quick control reference">
+            <span><kbd>WASD</kbd>/<kbd>Arrows</kbd> Move</span>
+            <span><kbd>Tab</kbd>/<kbd>Q</kbd>/<kbd>E</kbd> Switch Shard</span>
+            <span><kbd>Z</kbd>/<kbd>X</kbd> Rotate Axis</span>
+            <span><kbd>1</kbd>&ndash;<kbd>6</kbd>/<kbd>Space</kbd> Pluck</span>
+            <span><kbd>T</kbd> Flip Tide</span>
+            <span><kbd>M</kbd> Symmetry</span>
+            <span><kbd>V</kbd> Mute</span>
+            <span><kbd>P</kbd>/<kbd>Esc</kbd> Pause</span>
+          </div>
+
           <div class="pause-actions">
             <button id="btn-howto-play" class="hud-btn hud-btn-primary" type="button">Play Now</button>
+            <button id="btn-howto-levels" class="hud-btn" type="button">Levels</button>
             <button id="btn-howto-back" class="hud-btn" type="button">Back</button>
           </div>
         </div>
@@ -260,6 +367,7 @@
           <div class="pause-actions">
             <button id="btn-resume" class="hud-btn hud-btn-primary" type="button">Resume</button>
             <button id="btn-pause-levels" class="hud-btn" type="button">Levels</button>
+            <button id="btn-pause-howto" class="hud-btn" type="button">How to Play</button>
             <button id="btn-pause-settings" class="hud-btn" type="button">Settings</button>
             <button id="btn-pause-restart" class="hud-btn" type="button">Restart Puzzle</button>
             <button id="btn-pause-menu" class="hud-btn" type="button">Main Menu</button>

@@ -43,6 +43,7 @@ export class KaleidoGame {
     this.mode = GAME_MODES.BOOTING;
     this.menuOpen = true;
     this.howtoOpen = false;
+    this.howtoReturnScreen = 'menu';
     this.settingsOpen = false;
     this.settingsReturnScreen = 'menu';
     this.levelsReturnScreen = 'menu';
@@ -519,6 +520,7 @@ export class KaleidoGame {
   }
 
   openHowTo() {
+    this.howtoReturnScreen = this.menuOpen ? 'menu' : (this.paused ? 'paused' : 'active');
     this.howtoOpen = true;
     this.settingsOpen = false;
     this.syncUiLabels();
@@ -526,6 +528,15 @@ export class KaleidoGame {
 
   closeHowTo() {
     this.howtoOpen = false;
+    if (this.howtoReturnScreen === 'menu') {
+      this.menuOpen = true;
+      this.mode = GAME_MODES.MENU;
+    } else if (this.howtoReturnScreen === 'paused') {
+      this.paused = true;
+      this.mode = GAME_MODES.PAUSED;
+    } else {
+      this.mode = GAME_MODES.ACTIVE;
+    }
     this.syncUiLabels();
   }
 

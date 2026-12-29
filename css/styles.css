@@ -236,34 +236,165 @@ body {
   animation: cardLiftIn 260ms cubic-bezier(0.2, 0.85, 0.3, 1.05) both;
 }
 
+.howto-card {
+  width: min(52rem, calc(100vw - 2rem));
+  padding: clamp(1.25rem, 2.8vw, 1.85rem);
+}
+
+.howto-header {
+  margin-bottom: 1rem;
+}
+
 .howto-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
-  gap: 0.7rem;
-  margin-bottom: 1.25rem;
+  grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr));
+  gap: 0.85rem;
+  margin-bottom: 1rem;
   text-align: left;
 }
 
 .howto-item {
-  padding: 0.75rem 0.85rem;
-  border-radius: 10px;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(219, 185, 118, 0.22);
+  display: flex;
+  flex-direction: column;
+  gap: 0.42rem;
+  padding: 0.88rem 0.96rem;
+  border-radius: 12px;
+  background: rgba(16, 20, 34, 0.78);
+  border: 1px solid rgba(219, 185, 118, 0.28);
+}
+
+.howto-demo {
+  padding: 0.35rem 0.45rem;
+  border-radius: 8px;
+  background: rgba(7, 9, 16, 0.72);
+  border: 1px solid rgba(219, 185, 118, 0.16);
+}
+
+.demo-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 4.9rem;
+}
+
+/* Lightweight visual control demonstration animations */
+@keyframes demoShardGlide {
+  0%, 100% { transform: translateX(0); }
+  50% { transform: translateX(88px); }
+}
+
+@keyframes demoBridgeSlide {
+  0%, 100% { transform: translateX(-22px); }
+  50% { transform: translateX(22px); }
+}
+
+@keyframes demoWavePulse {
+  0%, 100% { transform: scaleY(1); }
+  50% { transform: scaleY(-1); }
+}
+
+@keyframes demoAxisTilt {
+  0%, 100% { transform: rotate(22deg); }
+  50% { transform: rotate(0deg); }
+}
+
+@keyframes demoTideRight {
+  0%, 100% { transform: translateX(-8px); opacity: 0.7; }
+  50% { transform: translateX(10px); opacity: 1; }
+}
+
+@keyframes demoTideLeft {
+  0%, 100% { transform: translateX(8px); opacity: 0.7; }
+  50% { transform: translateX(-10px); opacity: 1; }
+}
+
+.demo-shard-glide {
+  animation: demoShardGlide 2.8s ease-in-out infinite;
+}
+
+.demo-bridge-slide {
+  animation: demoBridgeSlide 3.4s ease-in-out infinite;
+}
+
+.demo-wave-left {
+  transform-origin: 66px 39px;
+  animation: demoWavePulse 0.9s ease-in-out infinite;
+}
+
+.demo-wave-right {
+  transform-origin: 154px 39px;
+  animation: demoWavePulse 1.15s ease-in-out infinite;
+}
+
+.demo-axis-rotate {
+  transform-origin: 110px 37px;
+  animation: demoAxisTilt 3.2s ease-in-out infinite;
+}
+
+.demo-tide-right {
+  animation: demoTideRight 2.2s ease-in-out infinite;
+}
+
+.demo-tide-left {
+  animation: demoTideLeft 2.2s ease-in-out infinite;
 }
 
 .howto-head {
   display: block;
-  margin-bottom: 0.28rem;
   font-family: var(--font-display);
-  font-size: 0.88rem;
-  color: #ffe3a4;
+  font-size: 0.98rem;
+  letter-spacing: 0.03em;
+  color: #ffe5a8;
 }
 
 .howto-body {
   margin: 0;
-  font-size: 0.74rem;
-  line-height: 1.48;
-  color: var(--text-secondary);
+  font-size: 0.80rem;
+  line-height: 1.54;
+  color: #ded7c8;
+}
+
+.howto-tip {
+  margin: auto 0 0;
+  padding-top: 0.35rem;
+  font-size: 0.73rem;
+  line-height: 1.45;
+  color: #b8b0a0;
+}
+
+.chip-inline {
+  display: inline-block;
+  padding: 0.04rem 0.36rem;
+  border-radius: 999px;
+  font-family: var(--font-mono);
+  font-size: 0.67rem;
+  font-weight: 600;
+}
+
+.chip-valid {
+  color: #bfffdf;
+  border: 1px solid rgba(104, 238, 192, 0.72);
+  background: rgba(14, 48, 38, 0.82);
+}
+
+.chip-invalid {
+  color: #ffd0c4;
+  border: 1px dashed rgba(255, 128, 134, 0.72);
+  background: rgba(44, 20, 20, 0.82);
+}
+
+.howto-keys-bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.45rem 0.9rem;
+  padding: 0.62rem 0.85rem;
+  margin-bottom: 1.1rem;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.30);
+  border: 1px solid rgba(219, 185, 118, 0.20);
+  font-size: 0.72rem;
+  color: #d8d0c0;
 }
 
 .settings-list {
@@ -1190,7 +1321,14 @@ kbd {
   .pause-overlay,
   .pause-card,
   .level-select-overlay,
-  .level-select-panel {
+  .level-select-panel,
+  .demo-shard-glide,
+  .demo-bridge-slide,
+  .demo-wave-left,
+  .demo-wave-right,
+  .demo-axis-rotate,
+  .demo-tide-right,
+  .demo-tide-left {
     transition: none;
     animation: none;
   }
