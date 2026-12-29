@@ -18,6 +18,16 @@ import {
 const TWO_PI = Math.PI * 2;
 const SEGMENT_SAMPLES = 36;
 
+/**
+ * Gentle phase-offset breathing animation scalar (-1..1) for idle shards.
+ * @param {number} elapsed
+ * @param {number} index
+ * @returns {number}
+ */
+function optionsPulse(elapsed, index) {
+  return Math.sin(elapsed * 2.1 + index * 1.7);
+}
+
 export class SceneRenderer {
   /**
    * Render the full interactive foreground over the stained glass rose window.
@@ -45,6 +55,7 @@ export class SceneRenderer {
       this.drawGuidedCue(ctx, physics, options.puzzle);
     }
     this.drawCollisionRipples(ctx, physics);
+    this.drawSparkles(ctx, physics);
     this.drawShardTrails(ctx, physics);
     this.drawInvalidAxisGuides(ctx, physics);
     this.drawDragTether(ctx, physics);
@@ -964,12 +975,66 @@ export class SceneRenderer {
     ctx.lineWidth = Math.max(1.5, radius * (isVibrating || hovered ? 0.0056 : 0.0044));
     ctx.stroke();
 
+    // Soft glowing glass caustic bloom & traveling shimmer bead along vibrating segments
+    if (isVibrating && !reducedMotion) {
+      const causticAlpha = clamp(seg.glow * 0.24, 0, 0.24);
+      if (causticAlpha > 0.02) {
+        const midX = (x0 + x1) * 0.5;
+        const cGrad = ctx.createRadialGradient(midX, yBase, 0, midX, yBase, span * 0.45);
+        cGrad.addColorStop(0, color);
+        cGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        ctx.save();
+        ctx.globalAlpha = causticAlpha;
+        ctx.fillStyle = cGrad;
+        ctx.beginPath();
+        ctx.arc(midX, yBase, span * 0.45, 0, TWO_PI);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      const beadU = 0.5 + 0.44 * Math.sin(seg.modes[0].phase * 0.35);
+      const beadX = x0 + span * beadU;
+      const beadY = yBase + sampleSegmentDisplacement(seg, beadU, tideSkew) * radius;
+      ctx.beginPath();
+      ctx.arc(beadX, beadY, Math.max(2, radius * (0.008 + seg.glow * 0.006)), 0, TWO_PI);
+      ctx.fillStyle = '#fff9e6';
+      ctx.globalAlpha = clamp(0.35 + seg.glow * 0.55, 0, 0.9);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+
     // Fine metallic filament sheen when calm
     if (!isVibrating && !hovered) {
       ctx.strokeStyle = 'rgba(255, 244, 214, 0.45)';
       ctx.lineWidth = Math.max(0.7, radius * 0.0018);
       ctx.stroke();
     }
+  }
+
+  /**
+   * Render glowing stained-glass sparkle motes spawned on locks, hits, and bounces.
+   * @param {CanvasRenderingContext2D} ctx
+   * @param {import('../physics/physics.js').PhysicsWorld} physics
+   */
+  drawSparkles(ctx, physics) {
+    const { bounds, sparkles } = physics;
+    if (!sparkles || sparkles.length === 0) return;
+
+    ctx.save();
+    for (const sp of sparkles) {
+      const progress = clamp(sp.age / sp.duration, 0, 1);
+      const fade = (1 - progress) * (1 - progress);
+      const pt = normalizedToCanvas(sp.xRatio, sp.yRatio, bounds);
+      const r = Math.max(1.2, sp.sizeRatio * bounds.radius * (1.2 - progress * 0.6));
+      const tone = THEME.glass[sp.colorKey] ?? THEME.glass.amber;
+
+      ctx.globalAlpha = fade * 0.9;
+      ctx.fillStyle = progress < 0.3 ? '#fff9e6' : tone.core;
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, r, 0, TWO_PI);
+      ctx.fill();
+    }
+    ctx.restore();
   }
 
   /**
@@ -1218,6 +1283,7 @@ export class SceneRenderer {
     shards.forEach((shard, shardIdx) => {
       const copies = getShardSymmetryCopies(shard, symmetryOrder);
       const isSelected = shardIdx === selectedShardIndex;
+      const idleBreath = optionsPulse(physics.elapsed, shardIdx);
       for (const copy of copies) {
         if (copy.isPrimary) continue;
         const pos = normalizedToCanvas(copy.xRatio, copy.yRatio, bounds);
@@ -1230,6 +1296,7 @@ export class SceneRenderer {
           isDividing: shard.dividingStringId !== null,
           axisValid: shard.axisValid,
           speedRatio: clamp(shard.speed / INTERACTION_CONFIG.shardMaxSpeed, 0, 1),
+          idlePulse: idleBreath,
           hitFlash: shard.hitFlash,
           boundaryFlash: shard.boundaryFlash,
           vx: shard.vx,
@@ -1248,7 +1315,9 @@ export class SceneRenderer {
         isDragging: shard.dragging,
         isMoving: shard.isMoving,
         isDividing: shard.dividingStringId !== null,
+        axisValid: shard.axisValid,
         speedRatio: clamp(shard.speed / INTERACTION_CONFIG.shardMaxSpeed, 0, 1),
+        idlePulse: optionsPulse(physics.elapsed, shardIdx),
         hitFlash: shard.hitFlash,
         boundaryFlash: shard.boundaryFlash,
         vx: shard.vx,
@@ -1329,9 +1398,12 @@ export class SceneRenderer {
 
   drawShardFacet(ctx, x, y, sizePx, rotation, colorKey, flags) {
     const tone = THEME.glass[colorKey] ?? THEME.glass.amber;
-    const scaleBoost = flags.isPrimary ? 1 + flags.speedRatio * 0.06 + flags.hitFlash * 0.1 : 1;
-    const h = sizePx * 1.18 * scaleBoost;
-    const w = sizePx * 0.72 * scaleBoost;
+    const breath = flags.idlePulse ?? 0;
+    // Supple squash & stretch proportional to speed, plus gentle idle breathing pulse
+    const stretch = 1 + flags.speedRatio * 0.14 + flags.hitFlash * 0.12 + breath * 0.03;
+    const squash = 1 - flags.speedRatio * 0.06 + flags.hitFlash * 0.06 + breath * 0.03;
+    const h = sizePx * 1.18 * stretch;
+    const w = sizePx * 0.72 * squash;
 
     ctx.save();
     ctx.translate(x, y);

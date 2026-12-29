@@ -892,6 +892,7 @@ export class KaleidoGame {
       lightEnabled: this.lightEnabled,
       reducedMotion: this.reducedMotion,
       pointer: this.input.pointer,
+      harmonicEnergy: this.physics.getTotalHarmonicEnergy(),
     });
     this.sceneRenderer.render(this.ctx, this.physics, {
       reducedMotion: this.reducedMotion,

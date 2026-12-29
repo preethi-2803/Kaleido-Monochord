@@ -151,7 +151,14 @@ export class RoseWindowRenderer {
     }
 
     if (frame.lightEnabled) {
-      this.drawAmbientLight(ctx, bounds, frame.timeSeconds, frame.reducedMotion, frame.pointer);
+      this.drawAmbientLight(
+        ctx,
+        bounds,
+        frame.timeSeconds,
+        frame.reducedMotion,
+        frame.pointer,
+        frame.harmonicEnergy ?? 0
+      );
     }
   }
 
@@ -743,9 +750,10 @@ export class RoseWindowRenderer {
    * @param {boolean} reducedMotion
    * @param {import('../input/input.js').PointerState} pointer
    */
-  drawAmbientLight(ctx, bounds, timeSeconds, reducedMotion, pointer) {
+  drawAmbientLight(ctx, bounds, timeSeconds, reducedMotion, pointer, harmonicEnergy = 0) {
     const { centerX, centerY, radius } = bounds;
     const glassRadius = radius * ROSE_GEOMETRY.outerBorderOuterRatio;
+    const energy = Math.min(1, Math.max(0, harmonicEnergy));
 
     ctx.save();
     ctx.beginPath();
@@ -753,25 +761,34 @@ export class RoseWindowRenderer {
     ctx.clip();
     ctx.globalCompositeOperation = 'screen';
 
-    // Very gentle breathing sunlight across the central oculus
-    const pulse = reducedMotion ? 0.18 : 0.16 + Math.sin(timeSeconds * 0.75) * 0.05;
-    const centerGlow = ctx.createRadialGradient(centerX, centerY, 0, centerX, centerY, radius * 0.62);
-    centerGlow.addColorStop(0, `rgba(255, 224, 155, ${pulse.toFixed(3)})`);
-    centerGlow.addColorStop(0.5, `rgba(110, 155, 255, ${(pulse * 0.35).toFixed(3)})`);
+    // Breathing cathedral sunlight across central oculus, blooming with harmonic energy
+    const pulse = (reducedMotion ? 0.18 : 0.16 + Math.sin(timeSeconds * 0.75) * 0.05) + energy * 0.22;
+    const centerGlow = ctx.createRadialGradient(centerX, centerY, 0, centerX, centerY, radius * (0.62 + energy * 0.22));
+    centerGlow.addColorStop(0, `rgba(255, 228, 162, ${pulse.toFixed(3)})`);
+    centerGlow.addColorStop(0.5, `rgba(110, 165, 255, ${(pulse * 0.38).toFixed(3)})`);
     centerGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
     ctx.fillStyle = centerGlow;
     ctx.fillRect(centerX - radius, centerY - radius, radius * 2, radius * 2);
 
-    // Subtle drifting light beam across the stained glass panes
+    // Subtle dual-drifting stained glass caustic beams
     if (!reducedMotion) {
-      const driftAngle = timeSeconds * 0.12;
+      const driftAngle = timeSeconds * 0.14;
       const beamX = centerX + Math.cos(driftAngle) * radius * 0.28;
       const beamY = centerY + Math.sin(driftAngle * 0.8) * radius * 0.24;
       const beamGrad = ctx.createRadialGradient(beamX, beamY, 0, beamX, beamY, radius * 0.65);
-      beamGrad.addColorStop(0, 'rgba(255, 240, 210, 0.09)');
-      beamGrad.addColorStop(0.6, 'rgba(130, 180, 255, 0.04)');
+      beamGrad.addColorStop(0, `rgba(255, 240, 210, ${(0.09 + energy * 0.08).toFixed(3)})`);
+      beamGrad.addColorStop(0.6, `rgba(130, 185, 255, ${(0.04 + energy * 0.05).toFixed(3)})`);
       beamGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
       ctx.fillStyle = beamGrad;
+      ctx.fillRect(centerX - radius, centerY - radius, radius * 2, radius * 2);
+
+      // Counter-drifting cool sapphire caustic reflection
+      const caustX = centerX - Math.cos(driftAngle * 1.1) * radius * 0.32;
+      const caustY = centerY + Math.cos(driftAngle * 0.65) * radius * 0.26;
+      const caustGrad = ctx.createRadialGradient(caustX, caustY, 0, caustX, caustY, radius * 0.48);
+      caustGrad.addColorStop(0, `rgba(120, 224, 245, ${(0.06 + energy * 0.09).toFixed(3)})`);
+      caustGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = caustGrad;
       ctx.fillRect(centerX - radius, centerY - radius, radius * 2, radius * 2);
     }
 

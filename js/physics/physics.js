@@ -622,6 +622,8 @@ export class PhysicsWorld {
     this.shards = [];
     /** @type {CollisionRipple[]} */
     this.ripples = [];
+    /** Lightweight bounded sparkle mote pool for lock/hit/bounce feedback */
+    this.sparkles = [];
     /** @type {CollisionEvent[]} */
     this.recentCollisions = [];
     /** @type {number} */
@@ -969,6 +971,7 @@ export class PhysicsWorld {
     this.selectedShardIndex = 0;
     this.keyboardInput = { x: 0, y: 0 };
     this.ripples = [];
+    this.sparkles = [];
     this.recentCollisions = [];
     this.collisionCount = 0;
     this.boundaryGlow = 0;
@@ -1279,7 +1282,7 @@ export class PhysicsWorld {
               impactSpeed: chosenShard.speed,
               time: this.elapsed,
             });
-            this.ripples.push({
+            this.pushRipple({
               kind: 'ratio',
               xRatio: bridgeX,
               yRatio: str.yRatio,
@@ -1290,6 +1293,7 @@ export class PhysicsWorld {
               strength: 1.0,
               mirrored: true,
             });
+            this.emitSparkles(bridgeX, str.yRatio, 'amber', 8);
           }
         } else {
           str.lastLockedSegRatio = null;
@@ -1362,7 +1366,7 @@ export class PhysicsWorld {
           impactSpeed,
           time: this.elapsed,
         });
-        this.ripples.push({
+        this.pushRipple({
           kind: 'boundary',
           xRatio: contactX,
           yRatio: contactY,
@@ -1373,6 +1377,7 @@ export class PhysicsWorld {
           strength,
           mirrored: true,
         });
+        this.emitSparkles(contactX, contactY, shard.colorKey, 6);
       }
     } else if (!shard.dragging && vn > 0) {
       shard.vx -= vn * nx;
@@ -1442,7 +1447,7 @@ export class PhysicsWorld {
         time: this.elapsed,
       });
 
-      this.ripples.push({
+      this.pushRipple({
         kind: 'string',
         xRatio: clampedContactX,
         yRatio: str.yRatio,
@@ -1453,6 +1458,7 @@ export class PhysicsWorld {
         strength,
         mirrored: true,
       });
+      this.emitSparkles(clampedContactX, str.yRatio, str.colorKey, 5);
 
       struck.push(str);
     }
@@ -1469,6 +1475,46 @@ export class PhysicsWorld {
     while (shard.trail.length > INTERACTION_CONFIG.trailMaxPoints) {
       shard.trail.shift();
     }
+  }
+
+  /**
+   * Emit a small bounded burst of glowing stained-glass sparkle motes.
+   * Caps total pool size at 48 so animation performance stays flat at 60+ FPS.
+   * @param {number} xRatio
+   * @param {number} yRatio
+   * @param {string} colorKey
+   * @param {number} [count]
+   */
+  emitSparkles(xRatio, yRatio, colorKey, count = 8) {
+    const MAX_SPARKLES = 48;
+    for (let i = 0; i < count; i += 1) {
+      if (this.sparkles.length >= MAX_SPARKLES) {
+        this.sparkles.shift();
+      }
+      const angle = (i / count) * TWO_PI + (this.elapsed * 2.3);
+      const spd = 0.22 + (i % 3) * 0.14;
+      this.sparkles.push({
+        xRatio,
+        yRatio,
+        vx: Math.cos(angle) * spd,
+        vy: Math.sin(angle) * spd,
+        sizeRatio: 0.008 + (i % 2) * 0.005,
+        colorKey,
+        age: 0,
+        duration: 0.48 + (i % 3) * 0.12,
+      });
+    }
+  }
+
+  /**
+   * Push a ripple while capping the active ripple list at 24 for flat frame cost.
+   * @param {CollisionRipple} ripple
+   */
+  pushRipple(ripple) {
+    if (this.ripples.length >= 24) {
+      this.ripples.shift();
+    }
+    this.ripples.push(ripple);
   }
 
   recordCollision(event) {
@@ -1785,6 +1831,32 @@ export class PhysicsWorld {
         this.ripples.splice(i, 1);
       }
     }
+
+    // 6. Advance & expire glowing glass sparkle motes
+    for (let i = this.sparkles.length - 1; i >= 0; i -= 1) {
+      const sp = this.sparkles[i];
+      sp.age += dt;
+      if (sp.age >= sp.duration) {
+        this.sparkles.splice(i, 1);
+        continue;
+      }
+      sp.xRatio += sp.vx * dt;
+      sp.yRatio += sp.vy * dt;
+      sp.vx *= 0.94;
+      sp.vy *= 0.94;
+    }
+  }
+
+  /**
+   * Aggregate harmonic energy (0..1) across all monochord strings for glowing glass bloom.
+   * @returns {number}
+   */
+  getTotalHarmonicEnergy() {
+    let sum = 0;
+    for (const str of this.strings) {
+      sum += str.glow;
+    }
+    return clamp(sum / Math.max(1, this.strings.length * 0.45), 0, 1);
   }
 
   /**
