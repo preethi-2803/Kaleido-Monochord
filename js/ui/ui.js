@@ -25,6 +25,13 @@ export class UIManager {
    *   onMusicVolume?: (value: number) => void,
    *   onSfxVolume?: (value: number) => void,
    *   onTogglePause?: () => void,
+   *   onMenuPlay?: () => void,
+   *   onReturnToMenu?: () => void,
+   *   onOpenHowTo?: () => void,
+   *   onCloseHowTo?: () => void,
+   *   onOpenSettings?: () => void,
+   *   onCloseSettings?: () => void,
+   *   onResetProgress?: () => void,
    *   onOpenLevels?: () => void,
    *   onCloseLevels?: () => void,
    *   onSelectLevel?: (index: number) => void,
@@ -42,6 +49,13 @@ export class UIManager {
     this.onMusicVolume = callbacks.onMusicVolume ?? (() => {});
     this.onSfxVolume = callbacks.onSfxVolume ?? (() => {});
     this.onTogglePause = callbacks.onTogglePause ?? (() => {});
+    this.onMenuPlay = callbacks.onMenuPlay ?? (() => {});
+    this.onReturnToMenu = callbacks.onReturnToMenu ?? (() => {});
+    this.onOpenHowTo = callbacks.onOpenHowTo ?? (() => {});
+    this.onCloseHowTo = callbacks.onCloseHowTo ?? (() => {});
+    this.onOpenSettings = callbacks.onOpenSettings ?? (() => {});
+    this.onCloseSettings = callbacks.onCloseSettings ?? (() => {});
+    this.onResetProgress = callbacks.onResetProgress ?? (() => {});
     this.onOpenLevels = callbacks.onOpenLevels ?? (() => {});
     this.onCloseLevels = callbacks.onCloseLevels ?? (() => {});
     this.onSelectLevel = callbacks.onSelectLevel ?? (() => {});
@@ -52,6 +66,7 @@ export class UIManager {
     this.onNextPuzzle = callbacks.onNextPuzzle ?? (() => {});
 
     this.elements = {
+      uiRoot: document.getElementById('ui-root'),
       btnNext: document.getElementById('btn-next'),
       btnLevels: document.getElementById('btn-levels'),
       btnTide: document.getElementById('btn-tide'),
@@ -65,6 +80,25 @@ export class UIManager {
       sliderSfx: document.getElementById('slider-sfx'),
       infoAudio: document.getElementById('info-audio'),
 
+      // Main menu, How to Play & Settings overlays
+      mainMenuOverlay: document.getElementById('main-menu-overlay'),
+      btnMenuPlay: document.getElementById('btn-menu-play'),
+      btnMenuLevels: document.getElementById('btn-menu-levels'),
+      btnMenuHowTo: document.getElementById('btn-menu-howto'),
+      btnMenuSettings: document.getElementById('btn-menu-settings'),
+
+      howtoOverlay: document.getElementById('howto-overlay'),
+      btnHowToPlay: document.getElementById('btn-howto-play'),
+      btnHowToBack: document.getElementById('btn-howto-back'),
+
+      settingsOverlay: document.getElementById('settings-overlay'),
+      btnSettingsMute: document.getElementById('btn-settings-mute'),
+      sliderSettingsMusic: document.getElementById('slider-settings-music'),
+      sliderSettingsSfx: document.getElementById('slider-settings-sfx'),
+      btnSettingsLight: document.getElementById('btn-settings-light'),
+      btnSettingsResetProgress: document.getElementById('btn-settings-reset-progress'),
+      btnSettingsBack: document.getElementById('btn-settings-back'),
+
       // Level selection screen modal
       levelSelectOverlay: document.getElementById('level-select-overlay'),
       levelSelectProgress: document.getElementById('level-select-progress'),
@@ -72,6 +106,7 @@ export class UIManager {
       btnLevelsClose: document.getElementById('btn-levels-close'),
       btnLevelsContinue: document.getElementById('btn-levels-continue'),
       btnLevelsStart1: document.getElementById('btn-levels-start-1'),
+      btnLevelsMenu: document.getElementById('btn-levels-menu'),
       btnPauseLevels: document.getElementById('btn-pause-levels'),
 
       // Top mission strip
@@ -95,6 +130,7 @@ export class UIManager {
       btnVictoryNext: document.getElementById('btn-victory-next'),
       btnVictoryRetry: document.getElementById('btn-victory-retry'),
       btnVictoryLevels: document.getElementById('btn-victory-levels'),
+      btnVictoryMenu: document.getElementById('btn-victory-menu'),
 
       // Failure overlay screen
       failureOverlay: document.getElementById('failure-overlay'),
@@ -107,6 +143,7 @@ export class UIManager {
       failureScore: document.getElementById('failure-score'),
       btnFailureRetry: document.getElementById('btn-failure-retry'),
       btnFailureLevels: document.getElementById('btn-failure-levels'),
+      btnFailureMenu: document.getElementById('btn-failure-menu'),
 
       // Bottom target ratio chips & guided hint pill
       targetChips: document.getElementById('target-chips'),
@@ -122,7 +159,8 @@ export class UIManager {
       pauseTide: document.getElementById('pause-tide'),
       btnResume: document.getElementById('btn-resume'),
       btnPauseRestart: document.getElementById('btn-pause-restart'),
-      btnPauseRestartAll: document.getElementById('btn-pause-restart-all'),
+      btnPauseSettings: document.getElementById('btn-pause-settings'),
+      btnPauseMenu: document.getElementById('btn-pause-menu'),
 
       // Info drawer
       infoPanel: document.getElementById('hud-info-panel'),
@@ -180,6 +218,13 @@ export class UIManager {
     this.lastAudioSig = '';
 
     this.handleNextClick = () => this.onNextPuzzle();
+    this.handleMenuPlayClick = () => this.onMenuPlay();
+    this.handleReturnToMenuClick = () => this.onReturnToMenu();
+    this.handleOpenHowToClick = () => this.onOpenHowTo();
+    this.handleCloseHowToClick = () => this.onCloseHowTo();
+    this.handleOpenSettingsClick = () => this.onOpenSettings();
+    this.handleCloseSettingsClick = () => this.onCloseSettings();
+    this.handleResetProgressClick = () => this.onResetProgress();
     this.handleMuteClick = () => this.onToggleMute();
     this.handleMusicInput = (e) => {
       const val = Number(e?.target?.value ?? 0.38);
@@ -201,16 +246,33 @@ export class UIManager {
     this.handleInfoClick = () => this.onToggleInfo();
 
     this.elements.btnNext?.addEventListener('click', this.handleNextClick);
+    this.elements.btnMenuPlay?.addEventListener('click', this.handleMenuPlayClick);
+    this.elements.btnMenuLevels?.addEventListener('click', this.handleOpenLevelsClick);
+    this.elements.btnMenuHowTo?.addEventListener('click', this.handleOpenHowToClick);
+    this.elements.btnMenuSettings?.addEventListener('click', this.handleOpenSettingsClick);
+    this.elements.btnHowToPlay?.addEventListener('click', this.handleMenuPlayClick);
+    this.elements.btnHowToBack?.addEventListener('click', this.handleCloseHowToClick);
+    this.elements.btnSettingsMute?.addEventListener('click', this.handleMuteClick);
+    this.elements.sliderSettingsMusic?.addEventListener('input', this.handleMusicInput);
+    this.elements.sliderSettingsSfx?.addEventListener('input', this.handleSfxInput);
+    this.elements.btnSettingsLight?.addEventListener('click', this.handleLightClick);
+    this.elements.btnSettingsResetProgress?.addEventListener('click', this.handleResetProgressClick);
+    this.elements.btnSettingsBack?.addEventListener('click', this.handleCloseSettingsClick);
     this.elements.btnVictoryNext?.addEventListener('click', this.handleNextClick);
     this.elements.btnVictoryRetry?.addEventListener('click', this.handleResetClick);
     this.elements.btnVictoryLevels?.addEventListener('click', this.handleOpenLevelsClick);
+    this.elements.btnVictoryMenu?.addEventListener('click', this.handleReturnToMenuClick);
     this.elements.btnFailureRetry?.addEventListener('click', this.handleResetClick);
     this.elements.btnFailureLevels?.addEventListener('click', this.handleOpenLevelsClick);
+    this.elements.btnFailureMenu?.addEventListener('click', this.handleReturnToMenuClick);
     this.elements.btnLevels?.addEventListener('click', this.handleOpenLevelsClick);
     this.elements.btnLevelsClose?.addEventListener('click', this.handleCloseLevelsClick);
     this.elements.btnLevelsContinue?.addEventListener('click', this.handleCloseLevelsClick);
     this.elements.btnLevelsStart1?.addEventListener('click', this.handleStartLevel1Click);
+    this.elements.btnLevelsMenu?.addEventListener('click', this.handleReturnToMenuClick);
     this.elements.btnPauseLevels?.addEventListener('click', this.handleOpenLevelsClick);
+    this.elements.btnPauseSettings?.addEventListener('click', this.handleOpenSettingsClick);
+    this.elements.btnPauseMenu?.addEventListener('click', this.handleReturnToMenuClick);
     this.elements.btnTide?.addEventListener('click', this.handleTideClick);
     this.elements.btnPause?.addEventListener('click', this.handlePauseClick);
     this.elements.btnReset?.addEventListener('click', this.handleResetClick);
@@ -222,7 +284,26 @@ export class UIManager {
     this.elements.btnInfo?.addEventListener('click', this.handleInfoClick);
     this.elements.btnResume?.addEventListener('click', this.handlePauseClick);
     this.elements.btnPauseRestart?.addEventListener('click', this.handleResetClick);
-    this.elements.btnPauseRestartAll?.addEventListener('click', this.handleRestartAllClick);
+  }
+
+  /**
+   * Toggle Main Menu, How to Play, and Settings screen visibility cleanly.
+   * @param {{ showMenu: boolean, showHowTo: boolean, showSettings: boolean }} screens
+   */
+  setScreenVisibility(screens) {
+    const anyMenuScreen = screens.showMenu || screens.showHowTo || screens.showSettings;
+    if (this.elements.uiRoot) {
+      this.elements.uiRoot.dataset.screen = anyMenuScreen ? 'menu' : 'active';
+    }
+    if (this.elements.mainMenuOverlay) {
+      this.elements.mainMenuOverlay.hidden = !screens.showMenu;
+    }
+    if (this.elements.howtoOverlay) {
+      this.elements.howtoOverlay.hidden = !screens.showHowTo;
+    }
+    if (this.elements.settingsOverlay) {
+      this.elements.settingsOverlay.hidden = !screens.showSettings;
+    }
   }
 
   /**
@@ -238,11 +319,21 @@ export class UIManager {
       this.elements.btnMute.textContent = audio.muted ? 'Muted' : 'Sound';
       this.elements.btnMute.setAttribute('aria-pressed', String(!audio.muted));
     }
+    if (this.elements.btnSettingsMute) {
+      this.elements.btnSettingsMute.textContent = audio.muted ? 'Muted' : 'On';
+      this.elements.btnSettingsMute.setAttribute('aria-pressed', String(!audio.muted));
+    }
     if (this.elements.sliderMusic) {
       this.elements.sliderMusic.value = String(audio.musicVolume);
     }
+    if (this.elements.sliderSettingsMusic) {
+      this.elements.sliderSettingsMusic.value = String(audio.musicVolume);
+    }
     if (this.elements.sliderSfx) {
       this.elements.sliderSfx.value = String(audio.sfxVolume);
+    }
+    if (this.elements.sliderSettingsSfx) {
+      this.elements.sliderSettingsSfx.value = String(audio.sfxVolume);
     }
     if (this.elements.infoAudio) {
       this.elements.infoAudio.textContent = audio.status;
@@ -647,6 +738,10 @@ export class UIManager {
     if (this.elements.btnShimmer) {
       this.elements.btnShimmer.setAttribute('aria-pressed', String(enabled));
     }
+    if (this.elements.btnSettingsLight) {
+      this.elements.btnSettingsLight.textContent = enabled ? 'On' : 'Off';
+      this.elements.btnSettingsLight.setAttribute('aria-pressed', String(enabled));
+    }
   }
 
   /**
@@ -737,16 +832,33 @@ export class UIManager {
 
   destroy() {
     this.elements.btnNext?.removeEventListener('click', this.handleNextClick);
+    this.elements.btnMenuPlay?.removeEventListener('click', this.handleMenuPlayClick);
+    this.elements.btnMenuLevels?.removeEventListener('click', this.handleOpenLevelsClick);
+    this.elements.btnMenuHowTo?.removeEventListener('click', this.handleOpenHowToClick);
+    this.elements.btnMenuSettings?.removeEventListener('click', this.handleOpenSettingsClick);
+    this.elements.btnHowToPlay?.removeEventListener('click', this.handleMenuPlayClick);
+    this.elements.btnHowToBack?.removeEventListener('click', this.handleCloseHowToClick);
+    this.elements.btnSettingsMute?.removeEventListener('click', this.handleMuteClick);
+    this.elements.sliderSettingsMusic?.removeEventListener('input', this.handleMusicInput);
+    this.elements.sliderSettingsSfx?.removeEventListener('input', this.handleSfxInput);
+    this.elements.btnSettingsLight?.removeEventListener('click', this.handleLightClick);
+    this.elements.btnSettingsResetProgress?.removeEventListener('click', this.handleResetProgressClick);
+    this.elements.btnSettingsBack?.removeEventListener('click', this.handleCloseSettingsClick);
     this.elements.btnVictoryNext?.removeEventListener('click', this.handleNextClick);
     this.elements.btnVictoryRetry?.removeEventListener('click', this.handleResetClick);
     this.elements.btnVictoryLevels?.removeEventListener('click', this.handleOpenLevelsClick);
+    this.elements.btnVictoryMenu?.removeEventListener('click', this.handleReturnToMenuClick);
     this.elements.btnFailureRetry?.removeEventListener('click', this.handleResetClick);
     this.elements.btnFailureLevels?.removeEventListener('click', this.handleOpenLevelsClick);
+    this.elements.btnFailureMenu?.removeEventListener('click', this.handleReturnToMenuClick);
     this.elements.btnLevels?.removeEventListener('click', this.handleOpenLevelsClick);
     this.elements.btnLevelsClose?.removeEventListener('click', this.handleCloseLevelsClick);
     this.elements.btnLevelsContinue?.removeEventListener('click', this.handleCloseLevelsClick);
     this.elements.btnLevelsStart1?.removeEventListener('click', this.handleStartLevel1Click);
+    this.elements.btnLevelsMenu?.removeEventListener('click', this.handleReturnToMenuClick);
     this.elements.btnPauseLevels?.removeEventListener('click', this.handleOpenLevelsClick);
+    this.elements.btnPauseSettings?.removeEventListener('click', this.handleOpenSettingsClick);
+    this.elements.btnPauseMenu?.removeEventListener('click', this.handleReturnToMenuClick);
     this.elements.btnTide?.removeEventListener('click', this.handleTideClick);
     this.elements.btnPause?.removeEventListener('click', this.handlePauseClick);
     this.elements.btnReset?.removeEventListener('click', this.handleResetClick);
@@ -758,6 +870,5 @@ export class UIManager {
     this.elements.btnInfo?.removeEventListener('click', this.handleInfoClick);
     this.elements.btnResume?.removeEventListener('click', this.handlePauseClick);
     this.elements.btnPauseRestart?.removeEventListener('click', this.handleResetClick);
-    this.elements.btnPauseRestartAll?.removeEventListener('click', this.handleRestartAllClick);
   }
 }

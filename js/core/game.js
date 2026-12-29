@@ -20,6 +20,7 @@ import { AudioManager } from '../audio/audio.js';
  */
 export const GAME_MODES = Object.freeze({
   BOOTING: 'Booting',
+  MENU: 'Menu',
   ACTIVE: 'Active',
   PAUSED: 'Paused',
   LEVEL_SELECT: 'Levels',
@@ -40,6 +41,11 @@ export class KaleidoGame {
     this.ctx = context;
 
     this.mode = GAME_MODES.BOOTING;
+    this.menuOpen = true;
+    this.howtoOpen = false;
+    this.settingsOpen = false;
+    this.settingsReturnScreen = 'menu';
+    this.levelsReturnScreen = 'menu';
     this.paused = false;
     this.levelSelectOpen = false;
     this.timedOut = false;
@@ -94,6 +100,13 @@ export class KaleidoGame {
       onToggleMute: () => this.toggleMute(),
       onMusicVolume: (val) => { this.audio.unlock(); this.audio.setMusicVolume(val); this.syncAudioUi(); },
       onSfxVolume: (val) => { this.audio.unlock(); this.audio.setSfxVolume(val); this.syncAudioUi(); },
+      onMenuPlay: () => { this.audio.unlock(); this.audio.playButtonClick(); this.startPlayFromMenu(); },
+      onReturnToMenu: () => { this.audio.unlock(); this.audio.playButtonClick(); this.openMainMenu(); },
+      onOpenHowTo: () => { this.audio.unlock(); this.audio.playButtonClick(); this.openHowTo(); },
+      onCloseHowTo: () => { this.audio.unlock(); this.audio.playButtonClick(); this.closeHowTo(); },
+      onOpenSettings: () => { this.audio.unlock(); this.audio.playButtonClick(); this.openSettings(); },
+      onCloseSettings: () => { this.audio.unlock(); this.audio.playButtonClick(); this.closeSettings(); },
+      onResetProgress: () => { this.audio.unlock(); this.audio.playButtonClick(); this.resetAllProgress(); },
       onTogglePause: () => { this.audio.unlock(); this.audio.playButtonClick(); this.togglePause(); },
       onOpenLevels: () => { this.audio.unlock(); this.audio.playButtonClick(); this.openLevelSelect(); },
       onCloseLevels: () => { this.audio.unlock(); this.audio.playButtonClick(); this.closeLevelSelect(); },
@@ -138,7 +151,10 @@ export class KaleidoGame {
     await this.assets.load();
     this.resize();
     this.applyLevelEnvironment();
-    this.mode = GAME_MODES.ACTIVE;
+    // Present the ornate stained glass rose window animated behind the Main Menu
+    this.roseRenderer.bake(this.physics.bounds, this.dpr, 'ornate');
+    this.menuOpen = true;
+    this.mode = GAME_MODES.MENU;
     this.syncUiLabels();
     this.startLoop();
   }
@@ -178,9 +194,13 @@ export class KaleidoGame {
         this.toggleMute();
         break;
       case 'togglePause':
-        if (this.levelSelectOpen) {
+        if (this.howtoOpen) {
+          this.closeHowTo();
+        } else if (this.settingsOpen) {
+          this.closeSettings();
+        } else if (this.levelSelectOpen) {
           this.closeLevelSelect();
-        } else if (this.outcome === 'none') {
+        } else if (!this.menuOpen && this.outcome === 'none') {
           this.togglePause();
         }
         break;
@@ -248,7 +268,7 @@ export class KaleidoGame {
    * @param {import('../input/input.js').PointerState} pointer
    */
   isInputBlocked() {
-    return this.paused || this.outcome !== 'none' || this.levelSelectOpen;
+    return this.menuOpen || this.howtoOpen || this.settingsOpen || this.paused || this.outcome !== 'none' || this.levelSelectOpen;
   }
 
   handlePointerDown(pointer) {
@@ -471,7 +491,79 @@ export class KaleidoGame {
     this.syncUiLabels();
   }
 
+  openMainMenu() {
+    this.menuOpen = true;
+    this.howtoOpen = false;
+    this.settingsOpen = false;
+    this.levelSelectOpen = false;
+    this.paused = false;
+    this.mode = GAME_MODES.MENU;
+    this.handlePointerUp();
+    this.physics.setKeyboardMoveVector(0, 0);
+    this.physics.setAxisRotateInput(0);
+    this.roseRenderer.bake(this.physics.bounds, this.dpr, 'ornate');
+    this.syncUiLabels();
+  }
+
+  startPlayFromMenu() {
+    this.menuOpen = false;
+    this.howtoOpen = false;
+    this.settingsOpen = false;
+    this.levelSelectOpen = false;
+    this.paused = false;
+    this.timedOut = false;
+    this.outcome = 'none';
+    this.mode = GAME_MODES.ACTIVE;
+    this.applyLevelEnvironment();
+    this.syncUiLabels();
+  }
+
+  openHowTo() {
+    this.howtoOpen = true;
+    this.settingsOpen = false;
+    this.syncUiLabels();
+  }
+
+  closeHowTo() {
+    this.howtoOpen = false;
+    this.syncUiLabels();
+  }
+
+  openSettings() {
+    this.settingsReturnScreen = this.menuOpen ? 'menu' : (this.paused ? 'paused' : 'active');
+    this.settingsOpen = true;
+    this.howtoOpen = false;
+    this.syncUiLabels();
+  }
+
+  closeSettings() {
+    this.settingsOpen = false;
+    if (this.settingsReturnScreen === 'menu') {
+      this.menuOpen = true;
+      this.mode = GAME_MODES.MENU;
+    } else if (this.settingsReturnScreen === 'paused') {
+      this.paused = true;
+      this.mode = GAME_MODES.PAUSED;
+    } else {
+      this.mode = GAME_MODES.ACTIVE;
+    }
+    this.syncUiLabels();
+  }
+
+  resetAllProgress() {
+    this.puzzle.resetProgress();
+    this.levelTimerSeconds = 0;
+    this.outcome = 'none';
+    this.timedOut = false;
+    this.physics.reset();
+    this.syncUiLabels();
+  }
+
   openLevelSelect() {
+    this.levelsReturnScreen = this.menuOpen ? 'menu' : (this.paused ? 'paused' : 'active');
+    this.menuOpen = false;
+    this.howtoOpen = false;
+    this.settingsOpen = false;
     this.levelSelectOpen = true;
     this.paused = false;
     this.mode = GAME_MODES.LEVEL_SELECT;
@@ -483,11 +575,16 @@ export class KaleidoGame {
 
   closeLevelSelect() {
     this.levelSelectOpen = false;
-    this.mode = this.outcome === 'victory' || this.outcome === 'grand_victory'
-      ? GAME_MODES.VICTORY
-      : this.outcome === 'timeout' || this.outcome === 'shattered'
-        ? GAME_MODES.FAILURE
-        : GAME_MODES.ACTIVE;
+    if (this.levelsReturnScreen === 'menu') {
+      this.menuOpen = true;
+      this.mode = GAME_MODES.MENU;
+    } else if (this.outcome === 'victory' || this.outcome === 'grand_victory') {
+      this.mode = GAME_MODES.VICTORY;
+    } else if (this.outcome === 'timeout' || this.outcome === 'shattered') {
+      this.mode = GAME_MODES.FAILURE;
+    } else {
+      this.mode = GAME_MODES.ACTIVE;
+    }
     this.syncUiLabels();
   }
 
@@ -599,13 +696,19 @@ export class KaleidoGame {
     this.ui.setInfoOpen(this.infoOpen);
     this.syncAudioUi();
     this.audio.setDucked(this.paused || this.levelSelectOpen);
+    this.ui.setScreenVisibility({
+      showMenu: this.menuOpen && !this.howtoOpen && !this.settingsOpen && !this.levelSelectOpen,
+      showHowTo: this.howtoOpen,
+      showSettings: this.settingsOpen,
+    });
     this.ui.setLevelSelectOpen(
       this.levelSelectOpen,
       this.puzzle.getLevelSummaryList(),
       this.puzzle.getUnlockedCount()
     );
     this.ui.setIntegrity(this.physics.hazardHitCount, this.puzzle.getMaxHazardHits());
-    this.ui.setOutcomeScreen(this.levelSelectOpen ? 'none' : this.outcome, {
+    const hideOverlays = this.menuOpen || this.howtoOpen || this.settingsOpen || this.levelSelectOpen;
+    this.ui.setOutcomeScreen(hideOverlays ? 'none' : this.outcome, {
       levelLabel: `Level ${this.puzzle.levelIndex + 1} · ${level.name}`,
       timerSeconds: this.levelTimerSeconds,
       accuracyPct: Math.round(this.puzzle.getAverageAccuracy() * 100),
@@ -614,7 +717,7 @@ export class KaleidoGame {
       progressPct,
       lockedText: `${this.puzzle.getLockedCount()} / ${this.puzzle.targets.length}`,
     });
-    this.ui.setPaused(!this.levelSelectOpen && this.outcome === 'none' && this.paused, {
+    this.ui.setPaused(!hideOverlays && this.outcome === 'none' && this.paused, {
       mode: 'pause',
       levelLabel: `${this.puzzle.levelIndex + 1}/${this.puzzle.getLevelCount()} · ${level.name}`,
       timerSeconds: this.getTimerDisplaySeconds(),
@@ -684,6 +787,13 @@ export class KaleidoGame {
    */
   update(dtSeconds, timestampMs) {
     const clampedDt = clamp(dtSeconds, 0, APP_CONFIG.maxFrameDeltaSeconds);
+
+    // While on Main Menu, gently animate the stained-glass backdrop clock without advancing puzzle timer
+    if (this.menuOpen || this.howtoOpen || this.settingsOpen) {
+      this.physics.elapsed += clampedDt;
+      this.physics.updateTideState(clampedDt);
+      return;
+    }
 
     // When level select, paused, or finished (victory/failure), freeze simulation & timer
     if (this.levelSelectOpen || this.outcome === 'timeout' || this.outcome === 'shattered') return;
@@ -957,12 +1067,14 @@ export class KaleidoGame {
       lightEnabled: this.lightEnabled,
       reducedMotion: this.reducedMotion,
       pointer: this.input.pointer,
-      harmonicEnergy: this.physics.getTotalHarmonicEnergy(),
+      harmonicEnergy: this.menuOpen ? 0.35 + Math.sin(this.physics.elapsed * 0.9) * 0.14 : this.physics.getTotalHarmonicEnergy(),
     });
-    this.sceneRenderer.render(this.ctx, this.physics, {
-      reducedMotion: this.reducedMotion,
-      puzzle: this.puzzle,
-    });
+    if (!this.menuOpen && !this.howtoOpen && !this.settingsOpen) {
+      this.sceneRenderer.render(this.ctx, this.physics, {
+        reducedMotion: this.reducedMotion,
+        puzzle: this.puzzle,
+      });
+    }
   }
 
   stopLoop() {

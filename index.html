@@ -19,7 +19,7 @@
     ></canvas>
 
     <!-- Non-blocking stained glass HUD overlay managed by js/ui/ui.js -->
-    <div id="ui-root" class="ui-root" aria-live="polite">
+    <div id="ui-root" class="ui-root" data-screen="menu" aria-live="polite">
       <header class="hud-header">
         <div class="title-plate">
           <h1 class="game-title">Kaleido Monochord</h1>
@@ -124,6 +124,116 @@
         </div>
       </header>
 
+      <!-- Attractive Main Menu Overlay over Animated Rose Window -->
+      <section
+        id="main-menu-overlay"
+        class="menu-overlay"
+        role="region"
+        aria-label="Kaleido Monochord main menu"
+      >
+        <div class="menu-card">
+          <div class="menu-crest" aria-hidden="true">&#10023;</div>
+          <h1 class="menu-title">Kaleido Monochord</h1>
+          <p class="menu-tagline">Harmonic Stained Glass Puzzle</p>
+
+          <nav class="menu-actions" aria-label="Main menu actions">
+            <button id="btn-menu-play" class="menu-btn menu-btn-primary" type="button">
+              Play
+            </button>
+            <button id="btn-menu-levels" class="menu-btn" type="button">
+              Levels
+            </button>
+            <button id="btn-menu-howto" class="menu-btn" type="button">
+              How to Play
+            </button>
+            <button id="btn-menu-settings" class="menu-btn" type="button">
+              Settings
+            </button>
+          </nav>
+
+          <p class="menu-meta">5 Levels &middot; Procedural Web Audio &middot; Keyboard &amp; Mouse</p>
+        </div>
+      </section>
+
+      <!-- How to Play Modal -->
+      <section
+        id="howto-overlay"
+        class="outcome-overlay"
+        hidden
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="howto-title"
+      >
+        <div class="submodal-card">
+          <h2 id="howto-title" class="outcome-title">How to Play</h2>
+          <p class="outcome-subtitle">Tune the stained glass rose window to perfect harmonic symmetry.</p>
+          <div class="howto-grid">
+            <div class="howto-item">
+              <strong class="howto-head">1. Move Shards</strong>
+              <p class="howto-body">Drag any jewel shard or use <kbd>WASD</kbd> / Arrow keys. Press <kbd>Tab</kbd>, <kbd>Q</kbd>, or <kbd>E</kbd> to switch shards.</p>
+            </div>
+            <div class="howto-item">
+              <strong class="howto-head">2. Divide &amp; Lock Ratios</strong>
+              <p class="howto-body">Place a shard on a glowing monochord string and hold steady on target ratio notches (<kbd>1</kbd>&ndash;<kbd>6</kbd> or <kbd>Space</kbd> to pluck).</p>
+            </div>
+            <div class="howto-item">
+              <strong class="howto-head">3. Align Symmetry Axes</strong>
+              <p class="howto-body">Drag the outer-rim diamond knob or press <kbd>Z</kbd> / <kbd>X</kbd> until axes turn emerald at <kbd>0&deg;</kbd>.</p>
+            </div>
+            <div class="howto-item">
+              <strong class="howto-head">4. Master Tides &amp; Hazards</strong>
+              <p class="howto-body">Watch reversing Flood (&rarr;) / Ebb (&larr;) currents (<kbd>T</kbd> to flip). On Levels 3&ndash;5, dodge moving shards and beat the clock!</p>
+            </div>
+          </div>
+          <div class="pause-actions">
+            <button id="btn-howto-play" class="hud-btn hud-btn-primary" type="button">Play Now</button>
+            <button id="btn-howto-back" class="hud-btn" type="button">Back</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Settings Modal -->
+      <section
+        id="settings-overlay"
+        class="outcome-overlay"
+        hidden
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="settings-title"
+      >
+        <div class="submodal-card">
+          <h2 id="settings-title" class="outcome-title">Settings</h2>
+          <p class="outcome-subtitle">Audio, visual effects &amp; campaign progress</p>
+
+          <div class="settings-list">
+            <div class="settings-row">
+              <span class="settings-label">Sound</span>
+              <button id="btn-settings-mute" class="hud-btn" type="button" aria-pressed="true">On</button>
+            </div>
+            <label class="settings-row" for="slider-settings-music">
+              <span class="settings-label">Music Volume</span>
+              <input id="slider-settings-music" class="settings-range" type="range" min="0" max="1" step="0.02" value="0.38">
+            </label>
+            <label class="settings-row" for="slider-settings-sfx">
+              <span class="settings-label">SFX Volume</span>
+              <input id="slider-settings-sfx" class="settings-range" type="range" min="0" max="1" step="0.02" value="0.72">
+            </label>
+            <div class="settings-row">
+              <span class="settings-label">Ambient Glass Glow</span>
+              <button id="btn-settings-light" class="hud-btn" type="button" aria-pressed="true">On</button>
+            </div>
+            <div class="settings-row settings-row-danger">
+              <span class="settings-label">Saved Level Unlocks</span>
+              <button id="btn-settings-reset-progress" class="hud-btn hud-btn-danger" type="button">Reset Progress</button>
+            </div>
+          </div>
+
+          <div class="pause-actions">
+            <button id="btn-settings-back" class="hud-btn hud-btn-primary" type="button">Back</button>
+          </div>
+        </div>
+      </section>
+
       <!-- Polished Pause Modal -->
       <section
         id="pause-overlay"
@@ -150,8 +260,9 @@
           <div class="pause-actions">
             <button id="btn-resume" class="hud-btn hud-btn-primary" type="button">Resume</button>
             <button id="btn-pause-levels" class="hud-btn" type="button">Levels</button>
+            <button id="btn-pause-settings" class="hud-btn" type="button">Settings</button>
             <button id="btn-pause-restart" class="hud-btn" type="button">Restart Puzzle</button>
-            <button id="btn-pause-restart-all" class="hud-btn" type="button">Restart All</button>
+            <button id="btn-pause-menu" class="hud-btn" type="button">Main Menu</button>
           </div>
         </div>
       </section>
@@ -183,6 +294,7 @@
             <button id="btn-victory-next" class="hud-btn hud-btn-primary" type="button">Next Level</button>
             <button id="btn-victory-retry" class="hud-btn" type="button">Retry</button>
             <button id="btn-victory-levels" class="hud-btn" type="button">Levels</button>
+            <button id="btn-victory-menu" class="hud-btn" type="button">Menu</button>
           </div>
         </div>
       </section>
@@ -213,6 +325,7 @@
           <div class="pause-actions">
             <button id="btn-failure-retry" class="hud-btn hud-btn-danger" type="button">Retry</button>
             <button id="btn-failure-levels" class="hud-btn" type="button">Levels</button>
+            <button id="btn-failure-menu" class="hud-btn" type="button">Menu</button>
           </div>
         </div>
       </section>
@@ -242,6 +355,7 @@
           <div class="level-select-footer">
             <button id="btn-levels-continue" class="hud-btn hud-btn-primary" type="button">Continue Current</button>
             <button id="btn-levels-start-1" class="hud-btn" type="button">Start Level 1</button>
+            <button id="btn-levels-menu" class="hud-btn" type="button">Main Menu</button>
             <span class="level-select-hint">Complete each level to unlock the next &middot; Press <kbd>Esc</kbd> to return</span>
           </div>
         </div>
