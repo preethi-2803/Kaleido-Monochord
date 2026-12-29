@@ -883,11 +883,12 @@ export class PhysicsWorld {
 
     const strength = Math.sin(this.tidePhase) * this.tideScale;
     this.tideStrength = strength;
+    const slackThreshold = Math.min(TIDE_CONFIG.slackThreshold, this.tideScale * 0.25);
 
-    if (strength > TIDE_CONFIG.slackThreshold) {
+    if (strength > slackThreshold) {
       this.tideDirection = 1;
       this.tideState = 'flood';
-    } else if (strength < -TIDE_CONFIG.slackThreshold) {
+    } else if (strength < -slackThreshold) {
       this.tideDirection = -1;
       this.tideState = 'ebb';
     } else {
