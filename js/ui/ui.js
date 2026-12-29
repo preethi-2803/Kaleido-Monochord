@@ -27,6 +27,9 @@ export class UIManager {
       infoMode: document.getElementById('info-mode'),
       infoSymmetry: document.getElementById('info-symmetry'),
       infoShard: document.getElementById('info-shard'),
+      infoSpeed: document.getElementById('info-speed'),
+      infoLastHit: document.getElementById('info-last-hit'),
+      infoCollisions: document.getElementById('info-collisions'),
       infoStrings: document.getElementById('info-strings'),
       infoViewport: document.getElementById('info-viewport'),
       infoDpr: document.getElementById('info-dpr'),
@@ -108,6 +111,9 @@ export class UIManager {
    *   fps: number,
    *   symmetryOrder: number,
    *   selectedShard: string,
+   *   shardSpeed: number,
+   *   lastHit: string,
+   *   collisionCount: number,
    *   activeStrings: number,
    *   totalStrings: number,
    *   input: import('../input/input.js').InputSnapshot,
@@ -121,6 +127,9 @@ export class UIManager {
     if (elements.infoMode) elements.infoMode.textContent = state.mode;
     if (elements.infoSymmetry) elements.infoSymmetry.textContent = `${state.symmetryOrder}-fold`;
     if (elements.infoShard) elements.infoShard.textContent = state.selectedShard;
+    if (elements.infoSpeed) elements.infoSpeed.textContent = `${state.shardSpeed.toFixed(2)} R/s`;
+    if (elements.infoLastHit) elements.infoLastHit.textContent = state.lastHit;
+    if (elements.infoCollisions) elements.infoCollisions.textContent = String(state.collisionCount);
     if (elements.infoStrings) {
       elements.infoStrings.textContent = `${state.activeStrings} / ${state.totalStrings} active`;
     }

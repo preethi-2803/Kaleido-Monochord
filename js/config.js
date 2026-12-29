@@ -102,10 +102,28 @@ export const INITIAL_SHARDS = Object.freeze([
 ]);
 
 /**
- * Keyboard movement & interaction tuning constants.
+ * Keyboard movement, physics smoothing, and collision tuning constants.
  */
 export const INTERACTION_CONFIG = Object.freeze({
-  shardKeyboardSpeed: 0.68, // Normalized radii per second
+  // Smooth keyboard shard movement (acceleration, cap, exponential drag)
+  shardAccel: 3.4, // Normalized radii / sec^2
+  shardMaxSpeed: 0.92, // Normalized radii / sec
+  shardDamping: 7.2, // Smooth deceleration factor when no key is pressed
+
+  // Smooth mouse drag spring-follow (stiff enough to feel tight, soft enough to glide)
+  shardDragStiffness: 24.0,
+  shardDragMaxSpeed: 3.2,
+
+  // Collision & visual feedback tuning
+  shardCollisionRadiusScale: 0.78, // Multiplier on shard.sizeRatio for rim & string checks
+  boundaryRestitution: 0.36, // Soft bounce factor against rose window rim
+  stringCollisionCooldown: 0.14, // Seconds before same shard re-triggers same string
+  stringBounceFactor: 0.18, // Subtle tactile impulse when gliding across a string
+  trailMaxPoints: 12,
+  trailMinSpeed: 0.04,
+  rippleDuration: 0.55,
+  feedbackHoldSeconds: 1.15,
+
   shardRotationWheelStep: Math.PI / 18, // 10 deg per mouse wheel notch
   stringHitThresholdRatio: 0.048, // Normalized hit distance for hovering/clicking a string
   stringMaxAmplitudeRatio: 0.055, // Peak visual wave displacement relative to R

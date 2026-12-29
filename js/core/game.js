@@ -51,6 +51,7 @@ export class KaleidoGame {
     this.dragOffsetY = 0;
     /** @type {string | null} */
     this.draggedStringId = null;
+    this.lastStatusText = '';
 
     this.reducedMotionMedia =
       typeof window !== 'undefined' && typeof window.matchMedia === 'function'
@@ -171,11 +172,14 @@ export class KaleidoGame {
     const shardIdx = this.physics.hitTestShard(pointer.xRatio, pointer.yRatio);
     if (shardIdx !== -1) {
       this.draggedShardIndex = shardIdx;
-      this.physics.selectedShardIndex = shardIdx;
       const shard = this.physics.shards[shardIdx];
-      shard.dragging = true;
       this.dragOffsetX = shard.xRatio - pointer.xRatio;
       this.dragOffsetY = shard.yRatio - pointer.yRatio;
+      this.physics.beginShardDrag(
+        shardIdx,
+        pointer.xRatio + this.dragOffsetX,
+        pointer.yRatio + this.dragOffsetY
+      );
       this.updateCursor(pointer);
       this.syncUiLabels();
       return;
@@ -202,11 +206,10 @@ export class KaleidoGame {
    */
   handlePointerMove(pointer) {
     if (this.draggedShardIndex !== -1) {
-      this.physics.moveShardTo(
+      this.physics.setShardDragTarget(
         this.draggedShardIndex,
         pointer.xRatio + this.dragOffsetX,
-        pointer.yRatio + this.dragOffsetY,
-        { pluckOnCross: true }
+        pointer.yRatio + this.dragOffsetY
       );
       this.updateCursor(pointer);
       return;
@@ -255,8 +258,7 @@ export class KaleidoGame {
    */
   handlePointerUp() {
     if (this.draggedShardIndex !== -1) {
-      const shard = this.physics.shards[this.draggedShardIndex];
-      if (shard) shard.dragging = false;
+      this.physics.endShardDrag(this.draggedShardIndex);
       this.draggedShardIndex = -1;
     }
 
@@ -344,7 +346,9 @@ export class KaleidoGame {
     this.ui.setInfoOpen(this.infoOpen);
     this.ui.setSymmetryOrder(this.physics.symmetryOrder);
     const shardName = selected ? selected.name : 'None';
-    this.ui.setStatus(`${shardName} · ${this.physics.symmetryOrder}× symmetry`);
+    const nextStatus = `${shardName} · ${this.physics.symmetryOrder}× symmetry`;
+    this.lastStatusText = nextStatus;
+    this.ui.setStatus(nextStatus);
   }
 
   startLoop() {
@@ -383,17 +387,29 @@ export class KaleidoGame {
   update(dtSeconds, timestampMs) {
     const clampedDt = clamp(dtSeconds, 0, APP_CONFIG.maxFrameDeltaSeconds);
 
-    // Apply smooth continuous Arrow/A/D keyboard movement to selected symmetry shard
+    // Apply smooth velocity-based keyboard movement vector in PhysicsWorld.fixedStep
     if (this.draggedShardIndex === -1) {
       const move = this.input.getMoveVector();
-      if (move.x !== 0 || move.y !== 0) {
-        this.physics.nudgeSelectedShard(move.x, move.y, clampedDt);
-      }
+      this.physics.setKeyboardMoveVector(move.x, move.y);
+    } else {
+      this.physics.setKeyboardMoveVector(0, 0);
     }
 
     this.physics.step(clampedDt);
 
     const selected = this.physics.getSelectedShard();
+    const recentHit =
+      this.physics.elapsed - this.physics.lastCollisionTimestamp < INTERACTION_CONFIG.feedbackHoldSeconds;
+    const statusText = recentHit
+      ? `Hit · ${this.physics.lastCollisionLabel}`
+      : selected?.isMoving
+        ? `Moving ${selected.name} · ${this.physics.symmetryOrder}×`
+        : `${selected ? selected.name : 'None'} · ${this.physics.symmetryOrder}× symmetry`;
+    if (statusText !== this.lastStatusText) {
+      this.lastStatusText = statusText;
+      this.ui.setStatus(statusText);
+    }
+
     this.ui.update(timestampMs, {
       mode: this.mode,
       width: this.width,
@@ -402,6 +418,9 @@ export class KaleidoGame {
       fps: this.fpsSmoothed,
       symmetryOrder: this.physics.symmetryOrder,
       selectedShard: selected ? selected.name : 'None',
+      shardSpeed: selected ? selected.speed : 0,
+      lastHit: this.physics.lastCollisionLabel,
+      collisionCount: this.physics.collisionCount,
       activeStrings: this.physics.getActiveStringCount(),
       totalStrings: this.physics.strings.length,
       input: this.input.getSnapshot(),
