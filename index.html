@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="description" content="Kaleido Monochord — Stained glass rose window HTML5 canvas architecture.">
+  <meta name="theme-color" content="#090a10">
+  <title>Kaleido Monochord</title>
+  <link rel="stylesheet" href="./css/styles.css">
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Full-viewport, single-screen stained glass canvas -->
+    <canvas
+      id="game-canvas"
+      class="game-canvas"
+      tabindex="0"
+      aria-label="Kaleido Monochord stained glass rose window canvas"
+    ></canvas>
+
+    <!-- Non-blocking UI overlay managed by js/ui/ui.js -->
+    <div id="ui-root" class="ui-root" aria-live="polite">
+      <header class="hud-header">
+        <div class="title-plate">
+          <h1 class="game-title">Kaleido Monochord</h1>
+          <p class="game-subtitle">Rose Window Scene &middot; Architecture Ready</p>
+        </div>
+
+        <div class="hud-actions" role="toolbar" aria-label="Scene display controls">
+          <button
+            id="btn-shimmer"
+            class="hud-btn"
+            type="button"
+            aria-pressed="true"
+            title="Toggle ambient glass light shimmer (L)"
+          >
+            Light
+          </button>
+          <button
+            id="btn-info"
+            class="hud-btn"
+            type="button"
+            aria-expanded="false"
+            aria-controls="hud-info-panel"
+            title="Toggle architecture overlay (H)"
+          >
+            Info
+          </button>
+        </div>
+      </header>
+
+      <aside
+        id="hud-info-panel"
+        class="hud-info-panel"
+        hidden
+        aria-label="Architecture status and input readiness"
+      >
+        <div class="info-section">
+          <h2 class="info-heading">Scene Status</h2>
+          <dl class="info-grid">
+            <dt>Mode</dt>
+            <dd id="info-mode">Standby</dd>
+            <dt>Viewport</dt>
+            <dd id="info-viewport">&mdash;</dd>
+            <dt>Scale (DPR)</dt>
+            <dd id="info-dpr">&mdash;</dd>
+            <dt>Frame Rate</dt>
+            <dd id="info-fps">&mdash;</dd>
+          </dl>
+        </div>
+
+        <div class="info-section">
+          <h2 class="info-heading">Input State</h2>
+          <dl class="info-grid">
+            <dt>Pointer</dt>
+            <dd id="info-pointer">Outside</dd>
+            <dt>Polar (r, &theta;)</dt>
+            <dd id="info-polar">&mdash;</dd>
+            <dt>Buttons</dt>
+            <dd id="info-buttons">None</dd>
+            <dt>Keys</dt>
+            <dd id="info-keys">None</dd>
+          </dl>
+        </div>
+
+        <div class="info-section">
+          <h2 class="info-heading">Shortcuts</h2>
+          <p class="info-note">
+            <kbd>L</kbd> Toggle light &nbsp;&middot;&nbsp;
+            <kbd>H</kbd> Toggle info &nbsp;&middot;&nbsp;
+            <kbd>R</kbd> Reset view
+          </p>
+        </div>
+      </aside>
+
+      <footer class="hud-footer">
+        <span id="status-pill" class="status-pill">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span id="status-text">Standby &middot; No gameplay active</span>
+        </span>
+        <span class="hint-pill">Move pointer &middot; Press <kbd>H</kbd> for details</span>
+      </footer>
+    </div>
+
+    <noscript>
+      <div class="noscript-banner">
+        Kaleido Monochord requires JavaScript enabled to render the HTML5 canvas scene.
+      </div>
+    </noscript>
+  </div>
+
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>

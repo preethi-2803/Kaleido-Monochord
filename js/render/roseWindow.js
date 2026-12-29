@@ -1,0 +1,729 @@
+/**
+ * Procedural stained glass rose window renderer.
+ * Bakes the intricate static window geometry to an offscreen canvas on resize
+ * so every animation frame remains lightweight and crisp on high-DPI displays.
+ */
+
+import { ROSE_GEOMETRY, THEME } from '../config.js';
+
+const TWO_PI = Math.PI * 2;
+
+export class RoseWindowRenderer {
+  /**
+   * @param {import('../assets/assets.js').AssetManager} assets
+   */
+  constructor(assets) {
+    this.assets = assets;
+    /** @type {HTMLCanvasElement | null} */
+    this.cacheCanvas = typeof document !== 'undefined' ? document.createElement('canvas') : null;
+    this.cacheWidth = 0;
+    this.cacheHeight = 0;
+    this.cacheDpr = 1;
+  }
+
+  /**
+   * Rebuild the cached rose window artwork when viewport size or DPR changes.
+   * @param {import('../physics/physics.js').RoseBounds} bounds
+   * @param {number} dpr
+   */
+  bake(bounds, dpr) {
+    if (!this.cacheCanvas) return;
+
+    this.cacheWidth = bounds.width;
+    this.cacheHeight = bounds.height;
+    this.cacheDpr = dpr;
+
+    this.cacheCanvas.width = Math.max(1, Math.round(bounds.width * dpr));
+    this.cacheCanvas.height = Math.max(1, Math.round(bounds.height * dpr));
+
+    const ctx = this.cacheCanvas.getContext('2d');
+    if (!ctx) return;
+
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, bounds.width, bounds.height);
+
+    this.drawBackdrop(ctx, bounds);
+    this.drawStoneFrame(ctx, bounds);
+    this.drawOuterBorderRing(ctx, bounds);
+    this.drawPetalRing(ctx, bounds);
+    this.drawMedallionRing(ctx, bounds);
+    this.drawInnerRosette(ctx, bounds);
+    this.drawDecorativeMonochordGuides(ctx, bounds);
+    this.drawCentralOculus(ctx, bounds);
+    this.drawGlassTextureOverlay(ctx, bounds);
+    this.drawLeadRimFinish(ctx, bounds);
+  }
+
+  /**
+   * Render the cached rose window plus the optional subtle ambient light shimmer.
+   * @param {CanvasRenderingContext2D} ctx
+   * @param {import('../physics/physics.js').RoseBounds} bounds
+   * @param {{
+   *   timeSeconds: number,
+   *   dpr: number,
+   *   lightEnabled: boolean,
+   *   reducedMotion: boolean,
+   *   pointer: import('../input/input.js').PointerState,
+   * }} frame
+   */
+  render(ctx, bounds, frame) {
+    if (
+      this.cacheCanvas &&
+      (this.cacheWidth !== bounds.width ||
+        this.cacheHeight !== bounds.height ||
+        this.cacheDpr !== frame.dpr)
+    ) {
+      this.bake(bounds, frame.dpr);
+    }
+
+    if (this.cacheCanvas) {
+      ctx.drawImage(this.cacheCanvas, 0, 0, bounds.width, bounds.height);
+    }
+
+    if (frame.lightEnabled) {
+      this.drawAmbientLight(ctx, bounds, frame.timeSeconds, frame.reducedMotion, frame.pointer);
+    }
+  }
+
+  /**
+   * Cathedral stone background with subtle vignette and warm backlight halo.
+   * @param {CanvasRenderingContext2D} ctx
+   * @param {import('../physics/physics.js').RoseBounds} bounds
+   */
+  drawBackdrop(ctx, bounds) {
+    const { width, height, centerX, centerY, radius } = bounds;
+
+    // Base dark cathedral wall gradient
+    const bgGrad = ctx.createRadialGradient(
+      centerX,
+      centerY,
+      radius * 0.2,
+      centerX,
+      centerY,
+      Math.max(width, height) * 0.78
+    );
+    bgGrad.addColorStop(0, '#181a2c');
+    bgGrad.addColorStop(0.5, '#0d0f1a');
+    bgGrad.addColorStop(1, THEME.obsidian);
+    ctx.fillStyle = bgGrad;
+    ctx.fillRect(0, 0, width, height);
+
+    // Subtle stone grain pattern
+    const stoneTex = this.assets.getTexture('stoneGrain');
+    if (stoneTex) {
+      const pattern = ctx.createPattern(stoneTex, 'repeat');
+      if (pattern) {
+        ctx.save();
+        ctx.globalAlpha = 0.55;
+        ctx.fillStyle = pattern;
+        ctx.fillRect(0, 0, width, height);
+        ctx.restore();
+      }
+    }
+
+    // Soft architectural masonry lines radiating subtly around the window
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.025)';
+    ctx.lineWidth = 1;
+    const archR = radius * ROSE_GEOMETRY.outerStoneRatio * 1.12;
+    ctx.beginPath();
+    ctx.arc(centerX, centerY, archR, 0, TWO_PI);
+    ctx.stroke();
+
+    // Subtle outer pointed arch suggestion (purely atmospheric)
+    const archTop = centerY - radius * 1.24;
+    ctx.beginPath();
+    ctx.moveTo(centerX - radius * 1.18, height);
+    ctx.lineTo(centerX - radius * 1.18, centerY);
+    ctx.quadraticCurveTo(centerX - radius * 1.12, archTop + radius * 0.16, centerX, archTop);
+    ctx.quadraticCurveTo(centerX + radius * 1.12, archTop + radius * 0.16, centerX + radius * 1.18, centerY);
+    ctx.lineTo(centerX + radius * 1.18, height);
+    ctx.stroke();
+    ctx.restore();
+
+    // Ambient colored glow cast behind the rose window onto the stone
+    const halo = ctx.createRadialGradient(
+      centerX,
+      centerY,
+      radius * 0.65,
+      centerX,
+      centerY,
+      radius * 1.48
+    );
+    halo.addColorStop(0, 'rgba(94, 143, 255, 0.14)');
+    halo.addColorStop(0.45, 'rgba(148, 86, 198, 0.07)');
+    halo.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = halo;
+    ctx.fillRect(0, 0, width, height);
+  }
+
+  /**
+   * Carved circular stone frame encircling the stained glass rose window.
+   * @param {CanvasRenderingContext2D} ctx
+   * @param {import('../physics/physics.js').RoseBounds} bounds
+   */
+  drawStoneFrame(ctx, bounds) {
+    const { centerX, centerY, radius } = bounds;
+    const stoneOuter = radius * ROSE_GEOMETRY.outerStoneRatio;
+    const rimRadius = radius * ROSE_GEOMETRY.outerRimRatio;
+
+    ctx.save();
+
+    // Drop shadow behind outer masonry wheel
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.72)';
+    ctx.shadowBlur = Math.max(12, radius * 0.09);
+    const frameGrad = ctx.createLinearGradient(
+      centerX - stoneOuter,
+      centerY - stoneOuter,
+      centerX + stoneOuter,
+      centerY + stoneOuter
+    );
+    frameGrad.addColorStop(0, THEME.stoneHighlight);
+    frameGrad.addColorStop(0.45, THEME.stoneMid);
+    frameGrad.addColorStop(1, THEME.stoneOuter);
+
+    ctx.fillStyle = frameGrad;
+    ctx.beginPath();
+    ctx.arc(centerX, centerY, stoneOuter, 0, TWO_PI);
+    ctx.fill();
+    ctx.restore();
+
+    // Decorative carved stone bosses around the frame
+    const bossCount = ROSE_GEOMETRY.outerBorderSegments;
+    const bossRingR = (stoneOuter + rimRadius) * 0.5;
+    const bossR = Math.max(1.5, radius * 0.011);
+    for (let i = 0; i < bossCount; i += 1) {
+      const a = (i / bossCount) * TWO_PI - Math.PI / 2;
+      const bx = centerX + Math.cos(a) * bossRingR;
+      const by = centerY + Math.sin(a) * bossRingR;
+      ctx.fillStyle = 'rgba(215, 200, 170, 0.14)';
+      ctx.beginPath();
+      ctx.arc(bx, by, bossR, 0, TWO_PI);
+      ctx.fill();
+    }
+
+    // Recessed dark aperture behind all glass
+    ctx.fillStyle = THEME.leadCame;
+    ctx.beginPath();
+    ctx.arc(centerX, centerY, rimRadius, 0, TWO_PI);
+    ctx.fill();
+  }
+
+  /**
+   * Outer ring of 24 jewel-toned border glass facets.
+   * @param {CanvasRenderingContext2D} ctx
+   * @param {import('../physics/physics.js').RoseBounds} bounds
+   */
+  drawOuterBorderRing(ctx, bounds) {
+    const { centerX, centerY, radius } = bounds;
+    const count = ROSE_GEOMETRY.outerBorderSegments;
+    const step = TWO_PI / count;
+    const rOuter = radius * ROSE_GEOMETRY.outerBorderOuterRatio;
+    const rInner = radius * ROSE_GEOMETRY.outerBorderInnerRatio;
+    const leadWidth = Math.max(1.4, radius * 0.0085);
+
+    for (let i = 0; i < count; i += 1) {
+      const a0 = i * step - Math.PI / 2;
+      const a1 = a0 + step;
+      const aMid = (a0 + a1) * 0.5;
+      const colorName = THEME.petalOrder[i % THEME.petalOrder.length];
+      const tone = THEME.glass[colorName];
+
+      const gx = centerX + Math.cos(aMid) * ((rOuter + rInner) * 0.5);
+      const gy = centerY + Math.sin(aMid) * ((rOuter + rInner) * 0.5);
+      const grad = ctx.createRadialGradient(gx, gy, radius * 0.005, gx, gy, (rOuter - rInner) * 1.15);
+      grad.addColorStop(0, tone.core);
+      grad.addColorStop(0.55, tone.mid);
+      grad.addColorStop(1, tone.deep);
+
+      ctx.beginPath();
+      ctx.arc(centerX, centerY, rOuter, a0, a1);
+      ctx.arc(centerX, centerY, rInner, a1, a0, true);
+      ctx.closePath();
+      ctx.fillStyle = grad;
+      ctx.fill();
+
+      ctx.lineWidth = leadWidth;
+      ctx.strokeStyle = THEME.leadCame;
+      ctx.stroke();
+
+      // Tiny inner diamond jewel dot
+      const dotR = Math.max(1.5, radius * 0.014);
+      ctx.beginPath();
+      ctx.arc(gx, gy, dotR, 0, TWO_PI);
+      ctx.fillStyle = 'rgba(255, 245, 220, 0.24)';
+      ctx.fill();
+      ctx.lineWidth = Math.max(0.8, leadWidth * 0.6);
+      ctx.strokeStyle = THEME.leadCame;
+      ctx.stroke();
+    }
+  }
+
+  /**
+   * Primary ring of 12 Gothic pointed trefoil petals.
+   * @param {CanvasRenderingContext2D} ctx
+   * @param {import('../physics/physics.js').RoseBounds} bounds
+   */
+  drawPetalRing(ctx, bounds) {
+    const { centerX, centerY, radius } = bounds;
+    const count = ROSE_GEOMETRY.petals;
+    const step = TWO_PI / count;
+    const rOuter = radius * ROSE_GEOMETRY.petalOuterRatio;
+    const rInner = radius * ROSE_GEOMETRY.petalInnerRatio;
+    const leadWidth = Math.max(1.8, radius * 0.012);
+
+    // Interstitial dark-blue & violet spandrel glass between petals
+    const spandrelOuter = radius * ROSE_GEOMETRY.outerBorderInnerRatio;
+    ctx.beginPath();
+    ctx.arc(centerX, centerY, spandrelOuter, 0, TWO_PI);
+    ctx.arc(centerX, centerY, rInner * 0.94, 0, TWO_PI, true);
+    ctx.fillStyle = '#121830';
+    ctx.fill();
+
+    for (let i = 0; i < count; i += 1) {
+      const aMid = i * step - Math.PI / 2;
+      const colorName = THEME.petalOrder[i % THEME.petalOrder.length];
+      const tone = THEME.glass[colorName];
+      const altColorName = THEME.petalOrder[(i + 2) % THEME.petalOrder.length];
+      const altTone = THEME.glass[altColorName];
+
+      ctx.save();
+      ctx.translate(centerX, centerY);
+      ctx.rotate(aMid);
+
+      const halfWidthBase = Math.sin(step * 0.42) * rInner * 0.92;
+      const halfWidthBelly = Math.sin(step * 0.45) * rOuter * 0.84;
+      const yMid = (rInner + rOuter) * 0.52;
+
+      // Pointed Gothic lancet petal silhouette
+      const buildPetalPath = () => {
+        ctx.beginPath();
+        ctx.moveTo(0, rOuter);
+        ctx.bezierCurveTo(
+          halfWidthBelly,
+          rOuter * 0.93,
+          halfWidthBelly * 1.04,
+          yMid * 0.98,
+          halfWidthBase,
+          rInner
+        );
+        ctx.quadraticCurveTo(0, rInner * 0.92, -halfWidthBase, rInner);
+        ctx.bezierCurveTo(
+          -halfWidthBelly * 1.04,
+          yMid * 0.98,
+          -halfWidthBelly,
+          rOuter * 0.93,
+          0,
+          rOuter
+        );
+        ctx.closePath();
+      };
+
+      const petalGrad = ctx.createRadialGradient(
+        0,
+        yMid * 1.03,
+        radius * 0.01,
+        0,
+        yMid,
+        (rOuter - rInner) * 0.92
+      );
+      petalGrad.addColorStop(0, tone.core);
+      petalGrad.addColorStop(0.45, tone.mid);
+      petalGrad.addColorStop(1, tone.deep);
+
+      buildPetalPath();
+      ctx.fillStyle = petalGrad;
+      ctx.fill();
+      ctx.lineWidth = leadWidth;
+      ctx.strokeStyle = THEME.leadCame;
+      ctx.stroke();
+
+      // Inner jewel trefoil foil inside each petal
+      const crownY = rOuter * 0.86;
+      const foilR = Math.max(3, radius * 0.044);
+      const foilGrad = ctx.createRadialGradient(0, crownY, foilR * 0.1, 0, crownY, foilR);
+      foilGrad.addColorStop(0, '#fff3cf');
+      foilGrad.addColorStop(0.45, altTone.core);
+      foilGrad.addColorStop(1, altTone.deep);
+
+      ctx.beginPath();
+      ctx.arc(0, crownY, foilR, 0, TWO_PI);
+      ctx.fillStyle = foilGrad;
+      ctx.fill();
+      ctx.lineWidth = Math.max(1.2, leadWidth * 0.72);
+      ctx.strokeStyle = THEME.leadCame;
+      ctx.stroke();
+
+      // Center vertical mullion rib splitting each petal symmetrically
+      ctx.beginPath();
+      ctx.moveTo(0, rInner * 0.95);
+      ctx.lineTo(0, crownY - foilR);
+      ctx.lineWidth = Math.max(1.1, leadWidth * 0.55);
+      ctx.strokeStyle = THEME.leadCame;
+      ctx.stroke();
+
+      // Two symmetrical upper cusp arcs
+      ctx.beginPath();
+      ctx.moveTo(0, crownY - foilR);
+      ctx.quadraticCurveTo(halfWidthBelly * 0.55, yMid * 0.96, halfWidthBase * 0.78, rInner * 1.05);
+      ctx.moveTo(0, crownY - foilR);
+      ctx.quadraticCurveTo(-halfWidthBelly * 0.55, yMid * 0.96, -halfWidthBase * 0.78, rInner * 1.05);
+      ctx.stroke();
+
+      // Subtle inner specular highlight along top edge of petal
+      ctx.beginPath();
+      ctx.moveTo(-halfWidthBelly * 0.25, rOuter * 0.95);
+      ctx.quadraticCurveTo(0, rOuter * 0.985, halfWidthBelly * 0.25, rOuter * 0.95);
+      ctx.lineWidth = Math.max(0.8, radius * 0.003);
+      ctx.strokeStyle = 'rgba(255, 248, 224, 0.35)';
+      ctx.stroke();
+
+      ctx.restore();
+    }
+  }
+
+  /**
+   * Intermediate ring of 12 circular medallions.
+   * @param {CanvasRenderingContext2D} ctx
+   * @param {import('../physics/physics.js').RoseBounds} bounds
+   */
+  drawMedallionRing(ctx, bounds) {
+    const { centerX, centerY, radius } = bounds;
+    const count = ROSE_GEOMETRY.petals;
+    const step = TWO_PI / count;
+    const ringR = radius * ROSE_GEOMETRY.medallionRingRatio;
+    const medR = radius * ROSE_GEOMETRY.medallionRadiusRatio;
+    const leadWidth = Math.max(1.5, radius * 0.0095);
+
+    // Backing ring
+    ctx.beginPath();
+    ctx.arc(centerX, centerY, ringR + medR * 1.15, 0, TWO_PI);
+    ctx.arc(centerX, centerY, ringR - medR * 1.15, 0, TWO_PI, true);
+    ctx.fillStyle = '#0e1120';
+    ctx.fill();
+
+    for (let i = 0; i < count; i += 1) {
+      // Offset by half-step so medallions sit visually between the outer petals
+      const a = (i + 0.5) * step - Math.PI / 2;
+      const mx = centerX + Math.cos(a) * ringR;
+      const my = centerY + Math.sin(a) * ringR;
+      const colorName = THEME.petalOrder[(i + 3) % THEME.petalOrder.length];
+      const tone = THEME.glass[colorName];
+
+      const grad = ctx.createRadialGradient(mx, my, medR * 0.1, mx, my, medR);
+      grad.addColorStop(0, '#fff4d6');
+      grad.addColorStop(0.32, tone.core);
+      grad.addColorStop(0.75, tone.mid);
+      grad.addColorStop(1, tone.deep);
+
+      ctx.beginPath();
+      ctx.arc(mx, my, medR, 0, TWO_PI);
+      ctx.fillStyle = grad;
+      ctx.fill();
+      ctx.lineWidth = leadWidth;
+      ctx.strokeStyle = THEME.leadCame;
+      ctx.stroke();
+
+      // Tiny inner star/crosshair came inside each medallion
+      ctx.beginPath();
+      ctx.arc(mx, my, medR * 0.42, 0, TWO_PI);
+      ctx.lineWidth = Math.max(0.9, leadWidth * 0.55);
+      ctx.strokeStyle = THEME.leadCame;
+      ctx.stroke();
+    }
+  }
+
+  /**
+   * Inner kaleidoscopic rosette of 12 radiating diamond/kite panes.
+   * @param {CanvasRenderingContext2D} ctx
+   * @param {import('../physics/physics.js').RoseBounds} bounds
+   */
+  drawInnerRosette(ctx, bounds) {
+    const { centerX, centerY, radius } = bounds;
+    const count = ROSE_GEOMETRY.petals;
+    const step = TWO_PI / count;
+    const rOuter = radius * ROSE_GEOMETRY.innerRosetteOuterRatio;
+    const rInner = radius * ROSE_GEOMETRY.innerRosetteInnerRatio;
+    const leadWidth = Math.max(1.4, radius * 0.0085);
+
+    for (let i = 0; i < count; i += 1) {
+      const a0 = i * step - Math.PI / 2;
+      const a1 = a0 + step;
+      const aMid = (a0 + a1) * 0.5;
+      const colorName = THEME.petalOrder[(i + 1) % THEME.petalOrder.length];
+      const tone = THEME.glass[colorName];
+
+      const pInner = { x: centerX + Math.cos(aMid) * rInner, y: centerY + Math.sin(aMid) * rInner };
+      const pLeft = { x: centerX + Math.cos(a0) * ((rInner + rOuter) * 0.54), y: centerY + Math.sin(a0) * ((rInner + rOuter) * 0.54) };
+      const pOuter = { x: centerX + Math.cos(aMid) * rOuter, y: centerY + Math.sin(aMid) * rOuter };
+      const pRight = { x: centerX + Math.cos(a1) * ((rInner + rOuter) * 0.54), y: centerY + Math.sin(a1) * ((rInner + rOuter) * 0.54) };
+
+      const grad = ctx.createLinearGradient(pInner.x, pInner.y, pOuter.x, pOuter.y);
+      grad.addColorStop(0, tone.core);
+      grad.addColorStop(0.55, tone.mid);
+      grad.addColorStop(1, tone.deep);
+
+      ctx.beginPath();
+      ctx.moveTo(pInner.x, pInner.y);
+      ctx.lineTo(pLeft.x, pLeft.y);
+      ctx.lineTo(pOuter.x, pOuter.y);
+      ctx.lineTo(pRight.x, pRight.y);
+      ctx.closePath();
+      ctx.fillStyle = grad;
+      ctx.fill();
+      ctx.lineWidth = leadWidth;
+      ctx.strokeStyle = THEME.leadCame;
+      ctx.stroke();
+
+      // Secondary amber/teal triangular wedges filling both outer corners symmetrically
+      const gapTone = i % 2 === 0 ? THEME.glass.amber : THEME.glass.teal;
+      const corners = [
+        { side: pLeft, angle: a0 },
+        { side: pRight, angle: a1 },
+      ];
+      for (const { side, angle } of corners) {
+        const cornerX = centerX + Math.cos(angle) * rOuter;
+        const cornerY = centerY + Math.sin(angle) * rOuter;
+        const gapGrad = ctx.createRadialGradient(
+          centerX + Math.cos(angle) * (rOuter * 0.85),
+          centerY + Math.sin(angle) * (rOuter * 0.85),
+          1,
+          centerX + Math.cos(angle) * (rOuter * 0.85),
+          centerY + Math.sin(angle) * (rOuter * 0.85),
+          radius * 0.08
+        );
+        gapGrad.addColorStop(0, gapTone.core);
+        gapGrad.addColorStop(1, gapTone.deep);
+
+        ctx.beginPath();
+        ctx.moveTo(side.x, side.y);
+        ctx.lineTo(pOuter.x, pOuter.y);
+        ctx.lineTo(cornerX, cornerY);
+        ctx.closePath();
+        ctx.fillStyle = gapGrad;
+        ctx.fill();
+        ctx.stroke();
+      }
+    }
+  }
+
+  /**
+   * Subtle decorative hairline brass arcs evoking the "Monochord" motif.
+   * Purely visual framing — no interactive/gameplay strings yet.
+   * @param {CanvasRenderingContext2D} ctx
+   * @param {import('../physics/physics.js').RoseBounds} bounds
+   */
+  drawDecorativeMonochordGuides(ctx, bounds) {
+    const { centerX, centerY, radius } = bounds;
+
+    ctx.save();
+    ctx.strokeStyle = THEME.brassHairline;
+    ctx.lineWidth = Math.max(0.75, radius * 0.0028);
+
+    const ringRatios = [
+      ROSE_GEOMETRY.outerBorderInnerRatio,
+      ROSE_GEOMETRY.petalInnerRatio,
+      ROSE_GEOMETRY.innerRosetteOuterRatio,
+    ];
+
+    for (const ratio of ringRatios) {
+      ctx.beginPath();
+      ctx.arc(centerX, centerY, radius * ratio, 0, TWO_PI);
+      ctx.stroke();
+    }
+
+    // Horizontal decorative hairline reference across outer stone edge ticks
+    ctx.globalAlpha = 0.45;
+    for (let i = 0; i < 4; i += 1) {
+      const a = (i / 4) * TWO_PI;
+      const r0 = radius * ROSE_GEOMETRY.outerBorderOuterRatio;
+      const r1 = radius * ROSE_GEOMETRY.outerRimRatio;
+      ctx.beginPath();
+      ctx.moveTo(centerX + Math.cos(a) * r0, centerY + Math.sin(a) * r0);
+      ctx.lineTo(centerX + Math.cos(a) * r1, centerY + Math.sin(a) * r1);
+      ctx.stroke();
+    }
+
+    ctx.restore();
+  }
+
+  /**
+   * Radiant central amber-gold oculus medallion.
+   * @param {CanvasRenderingContext2D} ctx
+   * @param {import('../physics/physics.js').RoseBounds} bounds
+   */
+  drawCentralOculus(ctx, bounds) {
+    const { centerX, centerY, radius } = bounds;
+    const outerR = radius * ROSE_GEOMETRY.oculusOuterRatio;
+    const innerR = radius * ROSE_GEOMETRY.oculusInnerRatio;
+    const leadWidth = Math.max(1.8, radius * 0.011);
+
+    // Outer deep ruby collar
+    const collarGrad = ctx.createRadialGradient(centerX, centerY, innerR, centerX, centerY, outerR);
+    collarGrad.addColorStop(0, THEME.glass.ruby.core);
+    collarGrad.addColorStop(0.65, THEME.glass.ruby.mid);
+    collarGrad.addColorStop(1, THEME.glass.ruby.deep);
+
+    ctx.beginPath();
+    ctx.arc(centerX, centerY, outerR, 0, TWO_PI);
+    ctx.fillStyle = collarGrad;
+    ctx.fill();
+    ctx.lineWidth = leadWidth;
+    ctx.strokeStyle = THEME.leadCame;
+    ctx.stroke();
+
+    // Inner luminous amber sun core
+    const coreGrad = ctx.createRadialGradient(
+      centerX - innerR * 0.18,
+      centerY - innerR * 0.2,
+      innerR * 0.06,
+      centerX,
+      centerY,
+      innerR
+    );
+    coreGrad.addColorStop(0, '#fff9e6');
+    coreGrad.addColorStop(0.35, THEME.glass.amber.core);
+    coreGrad.addColorStop(0.75, THEME.glass.amber.mid);
+    coreGrad.addColorStop(1, THEME.glass.amber.deep);
+
+    ctx.beginPath();
+    ctx.arc(centerX, centerY, innerR, 0, TWO_PI);
+    ctx.fillStyle = coreGrad;
+    ctx.fill();
+    ctx.lineWidth = leadWidth * 0.9;
+    ctx.strokeStyle = THEME.leadCame;
+    ctx.stroke();
+
+    // Delicate 6-point compass motif inside the oculus
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255, 248, 224, 0.5)';
+    ctx.lineWidth = Math.max(0.8, radius * 0.003);
+    for (let i = 0; i < 6; i += 1) {
+      const a = (i / 6) * TWO_PI;
+      ctx.beginPath();
+      ctx.moveTo(centerX + Math.cos(a) * (innerR * 0.22), centerY + Math.sin(a) * (innerR * 0.22));
+      ctx.lineTo(centerX + Math.cos(a) * (innerR * 0.88), centerY + Math.sin(a) * (innerR * 0.88));
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  /**
+   * Apply subtle mottled cathedral glass texture strictly clipped to the rose circle.
+   * @param {CanvasRenderingContext2D} ctx
+   * @param {import('../physics/physics.js').RoseBounds} bounds
+   */
+  drawGlassTextureOverlay(ctx, bounds) {
+    const glassTex = this.assets.getTexture('glassGrain');
+    if (!glassTex) return;
+
+    const pattern = ctx.createPattern(glassTex, 'repeat');
+    if (!pattern) return;
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(bounds.centerX, bounds.centerY, bounds.radius * ROSE_GEOMETRY.outerBorderOuterRatio, 0, TWO_PI);
+    ctx.clip();
+    ctx.globalCompositeOperation = 'overlay';
+    ctx.globalAlpha = 0.5;
+    ctx.fillStyle = pattern;
+    ctx.fillRect(
+      bounds.centerX - bounds.radius,
+      bounds.centerY - bounds.radius,
+      bounds.radius * 2,
+      bounds.radius * 2
+    );
+    ctx.restore();
+  }
+
+  /**
+   * Final dark lead perimeter ring & metallic bevel to anchor the window in the stone frame.
+   * @param {CanvasRenderingContext2D} ctx
+   * @param {import('../physics/physics.js').RoseBounds} bounds
+   */
+  drawLeadRimFinish(ctx, bounds) {
+    const { centerX, centerY, radius } = bounds;
+    const rimRadius = radius * ROSE_GEOMETRY.outerRimRatio;
+    const borderOuter = radius * ROSE_GEOMETRY.outerBorderOuterRatio;
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(centerX, centerY, rimRadius, 0, TWO_PI);
+    ctx.lineWidth = Math.max(2.5, radius * 0.015);
+    ctx.strokeStyle = THEME.leadCame;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(centerX, centerY, borderOuter, 0, TWO_PI);
+    ctx.lineWidth = Math.max(1.2, radius * 0.006);
+    ctx.strokeStyle = 'rgba(255, 240, 210, 0.16)';
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  /**
+   * Gentle additive light shimmer & pointer-following cathedral glow.
+   * Respects `prefers-reduced-motion` by holding still unless pointer moves.
+   * @param {CanvasRenderingContext2D} ctx
+   * @param {import('../physics/physics.js').RoseBounds} bounds
+   * @param {number} timeSeconds
+   * @param {boolean} reducedMotion
+   * @param {import('../input/input.js').PointerState} pointer
+   */
+  drawAmbientLight(ctx, bounds, timeSeconds, reducedMotion, pointer) {
+    const { centerX, centerY, radius } = bounds;
+    const glassRadius = radius * ROSE_GEOMETRY.outerBorderOuterRatio;
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(centerX, centerY, glassRadius, 0, TWO_PI);
+    ctx.clip();
+    ctx.globalCompositeOperation = 'screen';
+
+    // Very gentle breathing sunlight across the central oculus
+    const pulse = reducedMotion ? 0.18 : 0.16 + Math.sin(timeSeconds * 0.75) * 0.05;
+    const centerGlow = ctx.createRadialGradient(centerX, centerY, 0, centerX, centerY, radius * 0.62);
+    centerGlow.addColorStop(0, `rgba(255, 224, 155, ${pulse.toFixed(3)})`);
+    centerGlow.addColorStop(0.5, `rgba(110, 155, 255, ${(pulse * 0.35).toFixed(3)})`);
+    centerGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = centerGlow;
+    ctx.fillRect(centerX - radius, centerY - radius, radius * 2, radius * 2);
+
+    // Subtle drifting light beam across the stained glass panes
+    if (!reducedMotion) {
+      const driftAngle = timeSeconds * 0.12;
+      const beamX = centerX + Math.cos(driftAngle) * radius * 0.28;
+      const beamY = centerY + Math.sin(driftAngle * 0.8) * radius * 0.24;
+      const beamGrad = ctx.createRadialGradient(beamX, beamY, 0, beamX, beamY, radius * 0.65);
+      beamGrad.addColorStop(0, 'rgba(255, 240, 210, 0.09)');
+      beamGrad.addColorStop(0.6, 'rgba(130, 180, 255, 0.04)');
+      beamGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = beamGrad;
+      ctx.fillRect(centerX - radius, centerY - radius, radius * 2, radius * 2);
+    }
+
+    // Soft pointer-reactive glass illumination (purely atmospheric hover light)
+    if (pointer.inside) {
+      const pGlow = ctx.createRadialGradient(
+        pointer.x,
+        pointer.y,
+        0,
+        pointer.x,
+        pointer.y,
+        radius * 0.34
+      );
+      const strength = pointer.primaryDown ? 0.24 : 0.14;
+      pGlow.addColorStop(0, `rgba(255, 242, 204, ${strength})`);
+      pGlow.addColorStop(0.45, `rgba(145, 195, 255, ${(strength * 0.4).toFixed(3)})`);
+      pGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = pGlow;
+      ctx.fillRect(centerX - radius, centerY - radius, radius * 2, radius * 2);
+    }
+
+    ctx.restore();
+  }
+
+  destroy() {
+    this.cacheCanvas = null;
+  }
+}
