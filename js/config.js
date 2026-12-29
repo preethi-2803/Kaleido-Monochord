@@ -195,6 +195,7 @@ export const KEY_BINDINGS = Object.freeze({
   cycleShardNext: Object.freeze(['KeyE', 'Tab']),
   cycleShardPrev: Object.freeze(['KeyQ']),
   pluckActive: Object.freeze(['Space']),
+  togglePause: Object.freeze(['KeyP', 'Escape']),
   nextPuzzle: Object.freeze(['Enter']),
   resetView: Object.freeze(['KeyR']),
   pluck1: Object.freeze(['Digit1']),

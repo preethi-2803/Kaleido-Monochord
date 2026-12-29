@@ -1,38 +1,76 @@
 /**
- * UI / HUD controller module.
- * Owns DOM bindings for the minimal stained-glass overlay and throttles live readouts.
+ * Polished UI / HUD controller module for Kaleido Monochord.
+ * Owns DOM bindings for target ratio chips, live timer, progress bar, tide pill,
+ * pause/restart buttons, pause overlay modal, and throttled diagnostics drawer.
  */
+
+/**
+ * Format elapsed seconds as zero-padded MM:SS.
+ * @param {number} seconds
+ * @returns {string}
+ */
+export function formatTimer(seconds) {
+  const safe = Math.max(0, Math.floor(seconds));
+  const mins = Math.floor(safe / 60);
+  const secs = safe % 60;
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
 
 export class UIManager {
   /**
    * @param {{
    *   onToggleLight?: () => void,
    *   onToggleInfo?: () => void,
+   *   onTogglePause?: () => void,
    *   onFlipTide?: () => void,
    *   onCycleSymmetry?: () => void,
    *   onReset?: () => void,
+   *   onRestartAll?: () => void,
    *   onNextPuzzle?: () => void,
    * }} [callbacks]
    */
   constructor(callbacks = {}) {
     this.onToggleLight = callbacks.onToggleLight ?? (() => {});
     this.onToggleInfo = callbacks.onToggleInfo ?? (() => {});
+    this.onTogglePause = callbacks.onTogglePause ?? (() => {});
     this.onFlipTide = callbacks.onFlipTide ?? (() => {});
     this.onCycleSymmetry = callbacks.onCycleSymmetry ?? (() => {});
     this.onReset = callbacks.onReset ?? (() => {});
+    this.onRestartAll = callbacks.onRestartAll ?? (() => {});
     this.onNextPuzzle = callbacks.onNextPuzzle ?? (() => {});
 
     this.elements = {
       btnNext: document.getElementById('btn-next'),
       btnTide: document.getElementById('btn-tide'),
-      btnSymmetry: document.getElementById('btn-symmetry'),
+      btnPause: document.getElementById('btn-pause'),
       btnReset: document.getElementById('btn-reset'),
+      btnSymmetry: document.getElementById('btn-symmetry'),
       btnShimmer: document.getElementById('btn-shimmer'),
       btnInfo: document.getElementById('btn-info'),
+
+      // Top mission strip
       puzzleBadge: document.getElementById('puzzle-badge'),
       puzzleName: document.getElementById('puzzle-name'),
-      puzzlePips: document.getElementById('puzzle-pips'),
+      puzzleTimer: document.getElementById('puzzle-timer'),
+      puzzleProgressFill: document.getElementById('puzzle-progress-fill'),
+      puzzleProgressText: document.getElementById('puzzle-progress-text'),
       puzzleScore: document.getElementById('puzzle-score'),
+
+      // Bottom target ratio chips
+      targetChips: document.getElementById('target-chips'),
+
+      // Pause overlay modal
+      pauseOverlay: document.getElementById('pause-overlay'),
+      pauseLevel: document.getElementById('pause-level'),
+      pauseTimer: document.getElementById('pause-timer'),
+      pauseProgress: document.getElementById('pause-progress'),
+      pauseScore: document.getElementById('pause-score'),
+      pauseTide: document.getElementById('pause-tide'),
+      btnResume: document.getElementById('btn-resume'),
+      btnPauseRestart: document.getElementById('btn-pause-restart'),
+      btnPauseRestartAll: document.getElementById('btn-pause-restart-all'),
+
+      // Info drawer
       infoPanel: document.getElementById('hud-info-panel'),
       infoMode: document.getElementById('info-mode'),
       infoPuzzle: document.getElementById('info-puzzle'),
@@ -55,7 +93,9 @@ export class UIManager {
       infoPointer: document.getElementById('info-pointer'),
       infoPolar: document.getElementById('info-polar'),
       infoKeys: document.getElementById('info-keys'),
+
       statusText: document.getElementById('status-text'),
+      statusDot: document.getElementById('status-dot'),
     };
 
     /** @type {boolean} */
@@ -65,79 +105,187 @@ export class UIManager {
     /** @type {string} */
     this.lastPuzzleSig = '';
     /** @type {string} */
-    this.lastTideState = '';
+    this.lastTimerText = '';
+    /** @type {string} */
+    this.lastProgressSig = '';
+    /** @type {string} */
+    this.lastChipsSig = '';
+    /** @type {string} */
+    this.lastTideSig = '';
+    /** @type {string} */
+    this.lastPauseSig = '';
 
     this.handleNextClick = () => this.onNextPuzzle();
     this.handleTideClick = () => this.onFlipTide();
+    this.handlePauseClick = () => this.onTogglePause();
     this.handleSymmetryClick = () => this.onCycleSymmetry();
     this.handleResetClick = () => this.onReset();
+    this.handleRestartAllClick = () => this.onRestartAll();
     this.handleLightClick = () => this.onToggleLight();
     this.handleInfoClick = () => this.onToggleInfo();
 
     this.elements.btnNext?.addEventListener('click', this.handleNextClick);
     this.elements.btnTide?.addEventListener('click', this.handleTideClick);
-    this.elements.btnSymmetry?.addEventListener('click', this.handleSymmetryClick);
+    this.elements.btnPause?.addEventListener('click', this.handlePauseClick);
     this.elements.btnReset?.addEventListener('click', this.handleResetClick);
+    this.elements.btnSymmetry?.addEventListener('click', this.handleSymmetryClick);
     this.elements.btnShimmer?.addEventListener('click', this.handleLightClick);
     this.elements.btnInfo?.addEventListener('click', this.handleInfoClick);
+    this.elements.btnResume?.addEventListener('click', this.handlePauseClick);
+    this.elements.btnPauseRestart?.addEventListener('click', this.handleResetClick);
+    this.elements.btnPauseRestartAll?.addEventListener('click', this.handleRestartAllClick);
   }
 
   /**
-   * Update tide button label & style only when state changes.
+   * Update pause overlay modal, pause button label, and status indicator dot.
+   * @param {boolean} paused
+   * @param {{
+   *   levelLabel: string,
+   *   timerSeconds: number,
+   *   progressPct: number,
+   *   score: number,
+   *   tideState: string,
+   *   tideStrength: number,
+   * }} summary
+   */
+  setPaused(paused, summary) {
+    const timerStr = formatTimer(summary.timerSeconds);
+    const tidePct = Math.round(Math.abs(summary.tideStrength) * 100);
+    const tideText = summary.tideState === 'flood'
+      ? `Flood → ${tidePct}%`
+      : summary.tideState === 'ebb'
+        ? `← Ebb ${tidePct}%`
+        : 'Slack';
+    const sig = `${paused}:${summary.levelLabel}:${timerStr}:${summary.progressPct}:${summary.score}:${tideText}`;
+    if (sig === this.lastPauseSig) return;
+    this.lastPauseSig = sig;
+
+    if (this.elements.btnPause) {
+      this.elements.btnPause.textContent = paused ? 'Resume' : 'Pause';
+      this.elements.btnPause.setAttribute('aria-pressed', String(paused));
+    }
+    if (this.elements.pauseOverlay) {
+      this.elements.pauseOverlay.hidden = !paused;
+    }
+    if (this.elements.statusDot) {
+      this.elements.statusDot.dataset.paused = String(paused);
+    }
+    if (paused) {
+      if (this.elements.pauseLevel) this.elements.pauseLevel.textContent = summary.levelLabel;
+      if (this.elements.pauseTimer) this.elements.pauseTimer.textContent = timerStr;
+      if (this.elements.pauseProgress) this.elements.pauseProgress.textContent = `${summary.progressPct}%`;
+      if (this.elements.pauseScore) this.elements.pauseScore.textContent = `${summary.score} pts`;
+      if (this.elements.pauseTide) this.elements.pauseTide.textContent = tideText;
+    }
+  }
+
+  /**
+   * Update live tide button state, text, and percentage strength indicator.
    * @param {'flood' | 'ebb' | 'slack'} state
    * @param {number} strength
    */
   setTideState(state, strength) {
-    void strength;
-    if (!this.elements.btnTide || state === this.lastTideState) return;
-    this.lastTideState = state;
+    const pct = Math.round(Math.abs(strength) * 100);
+    const bucket = Math.round(pct / 5) * 5;
+    const sig = `${state}:${bucket}`;
+    if (!this.elements.btnTide || sig === this.lastTideSig) return;
+    this.lastTideSig = sig;
+
     this.elements.btnTide.dataset.tide = state;
     this.elements.btnTide.textContent = state === 'flood'
-      ? 'Flood →'
+      ? `Flood → ${pct}%`
       : state === 'ebb'
-        ? '← Ebb'
+        ? `← Ebb ${pct}%`
         : 'Slack';
   }
 
   /**
-   * Update compact puzzle strip (cached so DOM updates only when values change).
+   * Update mission strip (level, timer, progress bar, score) and bottom target ratio chips.
    * @param {{
    *   index: number,
    *   total: number,
    *   name: string,
    *   score: number,
-   *   targets: Array<{ locked: boolean, segRatio: string, stringKey: string }>,
+   *   timerSeconds: number,
+   *   progressPct: number,
+   *   targets: Array<{ locked: boolean, segRatio: string, stringKey: string, interval: string, lockProgress: number }>,
+   *   axisChallenge: { isAligned: boolean, errorDeg: number },
    *   solved: boolean,
    *   allComplete: boolean,
    * }} info
    */
   setPuzzleHeader(info) {
-    const pipSig = info.targets.map((t) => (t.locked ? '1' : '0')).join('');
-    const sig = `${info.index}:${info.score}:${pipSig}:${info.solved}:${info.allComplete}`;
-    if (sig === this.lastPuzzleSig) return;
-    this.lastPuzzleSig = sig;
+    // 1. Timer (updates only when whole second ticks)
+    const timerText = formatTimer(info.timerSeconds);
+    if (timerText !== this.lastTimerText && this.elements.puzzleTimer) {
+      this.lastTimerText = timerText;
+      this.elements.puzzleTimer.textContent = timerText;
+    }
 
-    if (this.elements.puzzleBadge) {
-      this.elements.puzzleBadge.textContent = `${info.index}/${info.total}`;
-    }
-    if (this.elements.puzzleName) {
-      this.elements.puzzleName.textContent = info.allComplete ? 'Grand Harmony' : info.name;
-    }
-    if (this.elements.puzzleScore) {
-      this.elements.puzzleScore.textContent = `${info.score} pts`;
-    }
-    if (this.elements.puzzlePips) {
-      this.elements.puzzlePips.innerHTML = '';
-      for (const target of info.targets) {
-        const pip = document.createElement('span');
-        pip.className = target.locked ? 'target-pip locked' : 'target-pip';
-        pip.title = `String ${target.stringKey}: ${target.segRatio}${target.locked ? ' (Locked)' : ''}`;
-        this.elements.puzzlePips.appendChild(pip);
+    // 2. Smooth progress bar & percentage text
+    const progSig = `${info.progressPct}`;
+    if (progSig !== this.lastProgressSig) {
+      this.lastProgressSig = progSig;
+      if (this.elements.puzzleProgressFill) {
+        this.elements.puzzleProgressFill.style.width = `${info.progressPct}%`;
+      }
+      if (this.elements.puzzleProgressText) {
+        this.elements.puzzleProgressText.textContent = `${info.progressPct}%`;
       }
     }
-    if (this.elements.btnNext) {
-      this.elements.btnNext.hidden = !info.solved;
-      this.elements.btnNext.textContent = info.allComplete ? 'Replay' : 'Next';
+
+    // 3. Level badge, name, score, and Next/Replay button
+    const headerSig = `${info.index}:${info.score}:${info.solved}:${info.allComplete}`;
+    if (headerSig !== this.lastPuzzleSig) {
+      this.lastPuzzleSig = headerSig;
+      if (this.elements.puzzleBadge) {
+        this.elements.puzzleBadge.textContent = `${info.index}/${info.total}`;
+      }
+      if (this.elements.puzzleName) {
+        this.elements.puzzleName.textContent = info.allComplete ? 'Grand Harmony' : info.name;
+      }
+      if (this.elements.puzzleScore) {
+        this.elements.puzzleScore.textContent = `${info.score} pts`;
+      }
+      if (this.elements.btnNext) {
+        this.elements.btnNext.hidden = !info.solved;
+        this.elements.btnNext.textContent = info.allComplete ? 'Replay' : 'Next';
+      }
+    }
+
+    // 4. Target ratio chips + Axis alignment chip in bottom bar
+    const axisDeg = Math.round(info.axisChallenge.errorDeg);
+    const chipsSig = [
+      info.targets.map((t) => `${t.stringKey}:${t.segRatio}:${t.locked ? 1 : 0}:${Math.round(t.lockProgress * 10)}`).join('|'),
+      info.axisChallenge.isAligned ? 'A1' : `A0:${axisDeg}`,
+    ].join('#');
+
+    if (chipsSig !== this.lastChipsSig && this.elements.targetChips) {
+      this.lastChipsSig = chipsSig;
+      this.elements.targetChips.innerHTML = '';
+
+      for (const target of info.targets) {
+        const chip = document.createElement('span');
+        const activeLock = !target.locked && target.lockProgress > 0.05;
+        chip.className = target.locked
+          ? 'ratio-chip locked'
+          : activeLock
+            ? 'ratio-chip locking'
+            : 'ratio-chip';
+        chip.textContent = target.locked
+          ? `✓ S${target.stringKey} ${target.segRatio}`
+          : `S${target.stringKey} ${target.segRatio}`;
+        chip.title = `String ${target.stringKey}: ${target.segRatio} (${target.interval})`;
+        this.elements.targetChips.appendChild(chip);
+      }
+
+      const axisChip = document.createElement('span');
+      axisChip.className = info.axisChallenge.isAligned ? 'ratio-chip locked' : 'ratio-chip invalid';
+      axisChip.textContent = info.axisChallenge.isAligned
+        ? '✓ Axis 0°'
+        : `Axis ${axisDeg > 0 ? '+' : ''}${axisDeg}°`;
+      axisChip.title = 'Rotate outer-rim knob or press Z/X to align symmetry axes';
+      this.elements.targetChips.appendChild(axisChip);
     }
   }
 
@@ -188,29 +336,7 @@ export class UIManager {
   /**
    * Update live diagnostic values when the info panel is visible (throttled ~10 Hz).
    * @param {number} timestampMs
-   * @param {{
-   *   mode: string,
-   *   width: number,
-   *   height: number,
-   *   dpr: number,
-   *   fps: number,
-   *   puzzleLabel: string,
-   *   score: number,
-   *   targetsLocked: string,
-   *   accuracy: string,
-   *   axisLabel: string,
-   *   tideLabel: string,
-   *   symmetryOrder: number,
-   *   selectedShard: string,
-   *   shardSpeed: number,
-   *   lastHit: string,
-   *   collisionCount: number,
-   *   dividedStrings: number,
-   *   detectedRatio: string,
-   *   activeStrings: number,
-   *   totalStrings: number,
-   *   input: import('../input/input.js').InputSnapshot,
-   * }} state
+   * @param {Record<string, any>} state
    */
   update(timestampMs, state) {
     if (!this.infoOpen || timestampMs - this.lastHudRefresh < 100) return;
@@ -261,9 +387,13 @@ export class UIManager {
   destroy() {
     this.elements.btnNext?.removeEventListener('click', this.handleNextClick);
     this.elements.btnTide?.removeEventListener('click', this.handleTideClick);
-    this.elements.btnSymmetry?.removeEventListener('click', this.handleSymmetryClick);
+    this.elements.btnPause?.removeEventListener('click', this.handlePauseClick);
     this.elements.btnReset?.removeEventListener('click', this.handleResetClick);
+    this.elements.btnSymmetry?.removeEventListener('click', this.handleSymmetryClick);
     this.elements.btnShimmer?.removeEventListener('click', this.handleLightClick);
     this.elements.btnInfo?.removeEventListener('click', this.handleInfoClick);
+    this.elements.btnResume?.removeEventListener('click', this.handlePauseClick);
+    this.elements.btnPauseRestart?.removeEventListener('click', this.handleResetClick);
+    this.elements.btnPauseRestartAll?.removeEventListener('click', this.handleRestartAllClick);
   }
 }

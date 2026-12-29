@@ -20,6 +20,7 @@ import { PuzzleEngine } from './puzzle.js';
 export const GAME_MODES = Object.freeze({
   BOOTING: 'Booting',
   ACTIVE: 'Active',
+  PAUSED: 'Paused',
 });
 
 export class KaleidoGame {
@@ -35,6 +36,8 @@ export class KaleidoGame {
     this.ctx = context;
 
     this.mode = GAME_MODES.BOOTING;
+    this.paused = false;
+    this.levelTimerSeconds = 0;
     this.lightEnabled = true;
     this.infoOpen = false;
     this.dpr = 1;
@@ -77,9 +80,11 @@ export class KaleidoGame {
     this.ui = new UIManager({
       onToggleLight: () => this.toggleLight(),
       onToggleInfo: () => this.toggleInfo(),
+      onTogglePause: () => this.togglePause(),
       onFlipTide: () => this.flipTide(),
       onCycleSymmetry: () => this.cycleSymmetry(),
       onReset: () => this.resetScene(),
+      onRestartAll: () => this.restartCampaign(),
       onNextPuzzle: () => this.advancePuzzle(),
     });
 
@@ -132,28 +137,35 @@ export class KaleidoGame {
       case 'toggleInfo':
         this.toggleInfo();
         break;
+      case 'togglePause':
+        this.togglePause();
+        break;
       case 'toggleLight':
         this.toggleLight();
         break;
       case 'flipTide':
-        this.flipTide();
+        if (!this.paused) this.flipTide();
         break;
       case 'cycleSymmetry':
-        this.cycleSymmetry();
+        if (!this.paused) this.cycleSymmetry();
         break;
       case 'cycleShardNext':
-        this.physics.cycleSelectedShard(1);
-        this.syncUiLabels();
+        if (!this.paused) {
+          this.physics.cycleSelectedShard(1);
+          this.syncUiLabels();
+        }
         break;
       case 'cycleShardPrev':
-        this.physics.cycleSelectedShard(-1);
-        this.syncUiLabels();
+        if (!this.paused) {
+          this.physics.cycleSelectedShard(-1);
+          this.syncUiLabels();
+        }
         break;
       case 'pluckActive':
-        this.physics.pluckNearestToSelectedShard();
+        if (!this.paused) this.physics.pluckNearestToSelectedShard();
         break;
       case 'nextPuzzle':
-        if (this.puzzle.levelSolved) {
+        if (!this.paused && this.puzzle.levelSolved) {
           this.advancePuzzle();
         }
         break;
@@ -166,8 +178,10 @@ export class KaleidoGame {
       case 'pluck4':
       case 'pluck5':
       case 'pluck6': {
-        const index = Number(action.slice(-1)) - 1;
-        this.physics.pluckString(index, 0.92, 0);
+        if (!this.paused) {
+          const index = Number(action.slice(-1)) - 1;
+          this.physics.pluckString(index, 0.92, 0);
+        }
         break;
       }
       default:
@@ -180,7 +194,7 @@ export class KaleidoGame {
    * @param {import('../input/input.js').PointerState} pointer
    */
   handlePointerDown(pointer) {
-    if (!pointer.primaryDown) return;
+    if (this.paused || !pointer.primaryDown) return;
 
     // 1. Grab the outer-rim axis rotation handle first if clicked
     if (this.physics.hitTestAxisHandle(pointer.xRatio, pointer.yRatio)) {
@@ -226,6 +240,7 @@ export class KaleidoGame {
    * @param {import('../input/input.js').PointerState} pointer
    */
   handlePointerMove(pointer) {
+    if (this.paused) return;
     if (this.physics.axisHandleDragging) {
       const angle = Math.atan2(pointer.yRatio, pointer.xRatio) + Math.PI / 2;
       this.physics.setAxisAngle(angle);
@@ -318,7 +333,7 @@ export class KaleidoGame {
    * @param {boolean} [shiftKey]
    */
   handleWheel(deltaY, shiftKey = false) {
-    if (deltaY === 0) return;
+    if (this.paused || deltaY === 0) return;
     const dir = deltaY > 0 ? 1 : -1;
     if (shiftKey) {
       this.physics.rotateAxesBy(dir * AXIS_CONFIG.wheelRotateStep);
@@ -373,7 +388,21 @@ export class KaleidoGame {
     this.syncUiLabels();
   }
 
+  togglePause() {
+    this.paused = !this.paused;
+    this.mode = this.paused ? GAME_MODES.PAUSED : GAME_MODES.ACTIVE;
+    if (this.paused) {
+      this.handlePointerUp();
+      this.physics.setKeyboardMoveVector(0, 0);
+      this.physics.setAxisRotateInput(0);
+    }
+    this.syncUiLabels();
+  }
+
   resetScene() {
+    this.paused = false;
+    this.mode = GAME_MODES.ACTIVE;
+    this.levelTimerSeconds = 0;
     this.draggedShardIndex = -1;
     this.draggedStringId = null;
     this.input.resetPointer();
@@ -388,7 +417,24 @@ export class KaleidoGame {
     this.syncUiLabels();
   }
 
+  restartCampaign() {
+    this.paused = false;
+    this.mode = GAME_MODES.ACTIVE;
+    this.levelTimerSeconds = 0;
+    this.draggedShardIndex = -1;
+    this.draggedStringId = null;
+    this.input.resetPointer();
+    this.physics.reset();
+    this.puzzle.restartAll();
+    this.physics.setAxisAngle(this.puzzle.getInitialAxisAngleRad());
+    this.roseRenderer.bake(this.physics.bounds, this.dpr);
+    this.syncUiLabels();
+  }
+
   advancePuzzle() {
+    this.paused = false;
+    this.mode = GAME_MODES.ACTIVE;
+    this.levelTimerSeconds = 0;
     this.draggedShardIndex = -1;
     this.draggedStringId = null;
     if (this.puzzle.allComplete) {
@@ -402,11 +448,30 @@ export class KaleidoGame {
     this.syncUiLabels();
   }
 
+  computeProgressRatio() {
+    const totalGoals = this.puzzle.targets.length + 1; // targets + symmetry axis
+    if (totalGoals <= 0) return 0;
+    let done = this.puzzle.axisChallenge.isAligned ? 1 : 0;
+    for (const target of this.puzzle.targets) {
+      done += target.locked ? 1 : target.lockProgress * 0.85;
+    }
+    return Math.min(1, Math.max(0, done / totalGoals));
+  }
+
   syncUiLabels() {
     const selected = this.physics.getSelectedShard();
     const level = this.puzzle.getCurrentLevel();
+    const progressPct = Math.round(this.computeProgressRatio() * 100);
     this.ui.setLightEnabled(this.lightEnabled);
     this.ui.setInfoOpen(this.infoOpen);
+    this.ui.setPaused(this.paused, {
+      levelLabel: `${this.puzzle.levelIndex + 1}/${this.puzzle.getLevelCount()} · ${level.name}`,
+      timerSeconds: this.levelTimerSeconds,
+      progressPct,
+      score: this.puzzle.score,
+      tideState: this.physics.tideState,
+      tideStrength: this.physics.tideStrength,
+    });
     this.ui.setSymmetryOrder(this.physics.symmetryOrder);
     this.ui.setTideState(this.physics.tideState, this.physics.tideStrength);
     this.ui.setPuzzleHeader({
@@ -414,12 +479,17 @@ export class KaleidoGame {
       total: this.puzzle.getLevelCount(),
       name: level.name,
       score: this.puzzle.score,
+      timerSeconds: this.levelTimerSeconds,
+      progressPct,
       targets: this.puzzle.targets,
+      axisChallenge: this.puzzle.axisChallenge,
       solved: this.puzzle.levelSolved,
       allComplete: this.puzzle.allComplete,
     });
     const shardName = selected ? selected.name : 'None';
-    const nextStatus = `${shardName} · ${level.name}`;
+    const nextStatus = this.paused
+      ? 'Paused · Press P or Resume'
+      : `${shardName} · ${level.name}`;
     this.lastStatusText = nextStatus;
     this.ui.setStatus(nextStatus);
   }
@@ -459,6 +529,26 @@ export class KaleidoGame {
    */
   update(dtSeconds, timestampMs) {
     const clampedDt = clamp(dtSeconds, 0, APP_CONFIG.maxFrameDeltaSeconds);
+
+    // When paused, freeze simulation & timer while keeping HUD responsive
+    if (this.paused) {
+      const level = this.puzzle.getCurrentLevel();
+      const progressPct = Math.round(this.computeProgressRatio() * 100);
+      this.ui.setPaused(true, {
+        levelLabel: `${this.puzzle.levelIndex + 1}/${this.puzzle.getLevelCount()} · ${level.name}`,
+        timerSeconds: this.levelTimerSeconds,
+        progressPct,
+        score: this.puzzle.score,
+        tideState: this.physics.tideState,
+        tideStrength: this.physics.tideStrength,
+      });
+      return;
+    }
+
+    // Advance puzzle timer only while playing an unsolved level
+    if (!this.puzzle.levelSolved) {
+      this.levelTimerSeconds += clampedDt;
+    }
 
     // Apply smooth velocity-based keyboard movement & axis rotation vectors
     if (this.draggedShardIndex === -1 && !this.physics.axisHandleDragging) {
@@ -530,12 +620,16 @@ export class KaleidoGame {
     }
 
     const level = this.puzzle.getCurrentLevel();
+    const progressPct = Math.round(this.computeProgressRatio() * 100);
     this.ui.setPuzzleHeader({
       index: this.puzzle.levelIndex + 1,
       total: this.puzzle.getLevelCount(),
       name: level.name,
       score: this.puzzle.score,
+      timerSeconds: this.levelTimerSeconds,
+      progressPct,
       targets: this.puzzle.targets,
+      axisChallenge: this.puzzle.axisChallenge,
       solved: this.puzzle.levelSolved,
       allComplete: this.puzzle.allComplete,
     });

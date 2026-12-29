@@ -18,7 +18,7 @@
       aria-label="Kaleido Monochord interactive stained glass rose window puzzle"
     ></canvas>
 
-    <!-- Non-blocking UI overlay managed by js/ui/ui.js -->
+    <!-- Non-blocking stained glass HUD overlay managed by js/ui/ui.js -->
     <div id="ui-root" class="ui-root" aria-live="polite">
       <header class="hud-header">
         <div class="title-plate">
@@ -26,14 +26,20 @@
           <p class="game-subtitle">Rose Window &middot; Harmonic Ratio Puzzle</p>
         </div>
 
-        <div class="puzzle-strip" aria-label="Puzzle progress">
+        <div class="puzzle-strip" aria-label="Puzzle progress and timer">
           <span id="puzzle-badge" class="puzzle-badge">1/5</span>
           <span id="puzzle-name" class="puzzle-name">Octave Balance</span>
-          <span id="puzzle-pips" class="puzzle-pips" aria-label="Target locks"></span>
+          <span id="puzzle-timer" class="puzzle-timer" aria-label="Elapsed time">00:00</span>
+          <div class="progress-wrap" aria-label="Completion progress">
+            <div class="progress-track">
+              <div id="puzzle-progress-fill" class="progress-fill" style="width: 0%;"></div>
+            </div>
+            <span id="puzzle-progress-text" class="progress-text">0%</span>
+          </div>
           <span id="puzzle-score" class="puzzle-score">0 pts</span>
         </div>
 
-        <div class="hud-actions" role="toolbar" aria-label="Scene controls">
+        <div class="hud-actions" role="toolbar" aria-label="Game controls">
           <button
             id="btn-next"
             class="hud-btn hud-btn-primary"
@@ -50,7 +56,24 @@
             data-tide="flood"
             title="Reverse ebb / flood tide current (T)"
           >
-            Flood &rarr;
+            Flood &rarr; 84%
+          </button>
+          <button
+            id="btn-pause"
+            class="hud-btn"
+            type="button"
+            aria-pressed="false"
+            title="Pause or resume game (P / Esc)"
+          >
+            Pause
+          </button>
+          <button
+            id="btn-reset"
+            class="hud-btn"
+            type="button"
+            title="Restart current puzzle (R)"
+          >
+            Restart
           </button>
           <button
             id="btn-symmetry"
@@ -59,14 +82,6 @@
             title="Cycle mirror symmetry order (M)"
           >
             Sym 6&times;
-          </button>
-          <button
-            id="btn-reset"
-            class="hud-btn"
-            type="button"
-            title="Reset strings and shards (R)"
-          >
-            Reset
           </button>
           <button
             id="btn-shimmer"
@@ -89,6 +104,37 @@
           </button>
         </div>
       </header>
+
+      <!-- Polished Pause Modal -->
+      <section
+        id="pause-overlay"
+        class="pause-overlay"
+        hidden
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="pause-title"
+      >
+        <div class="pause-card">
+          <h2 id="pause-title" class="pause-title">Paused</h2>
+          <dl class="pause-stats">
+            <dt>Puzzle</dt>
+            <dd id="pause-level">1/5 &middot; Octave Balance</dd>
+            <dt>Time</dt>
+            <dd id="pause-timer">00:00</dd>
+            <dt>Progress</dt>
+            <dd id="pause-progress">0%</dd>
+            <dt>Score</dt>
+            <dd id="pause-score">0 pts</dd>
+            <dt>Tide</dt>
+            <dd id="pause-tide">Flood &rarr;</dd>
+          </dl>
+          <div class="pause-actions">
+            <button id="btn-resume" class="hud-btn hud-btn-primary" type="button">Resume</button>
+            <button id="btn-pause-restart" class="hud-btn" type="button">Restart Puzzle</button>
+            <button id="btn-pause-restart-all" class="hud-btn" type="button">Restart All</button>
+          </div>
+        </div>
+      </section>
 
       <aside
         id="hud-info-panel"
@@ -159,24 +205,23 @@
         <div class="info-section">
           <h2 class="info-heading">Controls</h2>
           <p class="info-note">
-            Place shards on glowing target ratios to lock them.<br>
-            <kbd>WASD</kbd> / <kbd>Arrows</kbd> Move &middot;
+            <kbd>WASD</kbd> / <kbd>Arrows</kbd> Move shard &middot;
             <kbd>Tab</kbd>/<kbd>Q</kbd>/<kbd>E</kbd> Select<br>
             <kbd>Z</kbd>/<kbd>X</kbd> or drag rim knob to align axes<br>
             <kbd>1</kbd>&ndash;<kbd>6</kbd> / <kbd>Space</kbd> Pluck &middot;
-            <kbd>T</kbd> Flip Tide &middot;
-            <kbd>M</kbd> Symmetry &middot;
-            <kbd>Enter</kbd> Next
+            <kbd>T</kbd> Tide &middot;
+            <kbd>P</kbd> Pause &middot;
+            <kbd>R</kbd> Restart
           </p>
         </div>
       </aside>
 
       <footer class="hud-footer">
+        <div id="target-chips" class="target-chips" aria-label="Target harmonic ratios"></div>
         <span id="status-pill" class="status-pill">
-          <span class="status-dot" aria-hidden="true"></span>
+          <span id="status-dot" class="status-dot" data-paused="false" aria-hidden="true"></span>
           <span id="status-text">Amber Prism &middot; Octave Balance</span>
         </span>
-        <span class="hint-pill">Align shards with target ratios &middot; Hold to lock</span>
       </footer>
     </div>
 
