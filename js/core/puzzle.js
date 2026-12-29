@@ -7,6 +7,8 @@
 
 import { clamp, evaluateAxisAlignment } from '../physics/physics.js';
 
+const PROGRESS_STORAGE_KEY = 'kaleido_monochord_progress_v1';
+
 export const PUZZLE_CONFIG = Object.freeze({
   lockTolerance: 0.020, // Normalized fraction of string length (±2%)
   perfectTolerance: 0.006, // Precision threshold for perfect bonus
@@ -28,6 +30,9 @@ export const PUZZLE_LEVELS = Object.freeze([
     id: 'lvl-1',
     name: 'Calm Symmetry',
     description: 'Move a shard onto String 3 at 1:1 and level the rose axis.',
+    difficulty: 1,
+    difficultyLabel: 'Calm',
+    accentKey: 'emerald',
     roseLayout: 'calm',
     tideScale: 0.22,
     guided: true,
@@ -41,6 +46,9 @@ export const PUZZLE_LEVELS = Object.freeze([
     id: 'lvl-2',
     name: 'Twin Resonance',
     description: 'Balance split-lane targets (S2 2:1 & S5 1:2) and align the axis before time runs out.',
+    difficulty: 2,
+    difficultyLabel: 'Steady',
+    accentKey: 'sapphire',
     roseLayout: 'simple',
     splitLanes: true,
     tideScale: 0.92,
@@ -60,6 +68,9 @@ export const PUZZLE_LEVELS = Object.freeze([
     id: 'lvl-3',
     name: 'Reversing Tides',
     description: 'Time 3 ratio targets (S1 3:1, S3 4:1, S6 1:1) amid strong alternating tides and a moving shard.',
+    difficulty: 3,
+    difficultyLabel: 'Dynamic',
+    accentKey: 'teal',
     roseLayout: 'ornate',
     tideScale: 1.32,
     tidePeriodSeconds: 8.5,
@@ -87,6 +98,9 @@ export const PUZZLE_LEVELS = Object.freeze([
     id: 'lvl-4',
     name: 'Broken Axis',
     description: 'Steer the severely broken -37° axis and lock 3 ratios around a complex trefoil shard.',
+    difficulty: 4,
+    difficultyLabel: 'Complex',
+    accentKey: 'ruby',
     roseLayout: 'ornate',
     tideScale: 1.45,
     tidePeriodSeconds: 7.2,
@@ -116,6 +130,9 @@ export const PUZZLE_LEVELS = Object.freeze([
     id: 'lvl-5',
     name: 'Monochord Mastery',
     description: 'Master split lanes, reversing tides, +42° drifting axis, and a 4-lobe shard across 3 final ratios.',
+    difficulty: 5,
+    difficultyLabel: 'Master',
+    accentKey: 'amber',
     roseLayout: 'ornate',
     splitLanes: true,
     tideScale: 1.5,
@@ -222,15 +239,28 @@ export function calculateTargetReward(accuracy, isPerfect) {
  * Stateful puzzle progression controller.
  */
 export class PuzzleEngine {
-  constructor() {
+  /**
+   * @param {{ storage?: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null }} [options]
+   */
+  constructor(options = {}) {
+    this.storage = options.storage !== undefined
+      ? options.storage
+      : (typeof globalThis.localStorage !== 'undefined' ? globalThis.localStorage : null);
+
     this.levelIndex = 0;
     this.score = 0;
+    this.levelRunScoreStart = 0;
     this.completedCount = 0;
     this.allComplete = false;
     this.levelSolved = false;
     this.celebrationTimer = 0;
     this.lastRewardMessage = '';
     this.lastRewardTimer = 0;
+
+    // Progression & unlock tracking (Level 1 unlocked by default)
+    this.highestUnlockedIndex = 0;
+    this.levelCompleted = new Array(PUZZLE_LEVELS.length).fill(false);
+    this.bestScores = new Array(PUZZLE_LEVELS.length).fill(0);
 
     /** @type {Array<{
      *   id: string, stringId: string, stringKey: string, targetP: number,
@@ -263,7 +293,124 @@ export class PuzzleEngine {
       flash: 0,
     };
 
+    this.loadProgress();
     this.loadLevel(0);
+  }
+
+  /**
+   * Load persisted unlock progress safely (ignores missing/blocked storage).
+   */
+  loadProgress() {
+    if (!this.storage) return;
+    try {
+      const raw = this.storage.getItem(PROGRESS_STORAGE_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw);
+      if (Number.isInteger(parsed.highestUnlockedIndex)) {
+        this.highestUnlockedIndex = clamp(parsed.highestUnlockedIndex, 0, PUZZLE_LEVELS.length - 1);
+      }
+      if (Array.isArray(parsed.levelCompleted)) {
+        this.levelCompleted = PUZZLE_LEVELS.map((_, i) => Boolean(parsed.levelCompleted[i]));
+      }
+      if (Array.isArray(parsed.bestScores)) {
+        this.bestScores = PUZZLE_LEVELS.map((_, i) => {
+          const val = Number(parsed.bestScores[i]);
+          return Number.isFinite(val) && val > 0 ? Math.round(val) : 0;
+        });
+      }
+    } catch {
+      // Ignore storage access errors cleanly
+    }
+  }
+
+  /**
+   * Persist unlock progress safely.
+   */
+  saveProgress() {
+    if (!this.storage) return;
+    try {
+      this.storage.setItem(
+        PROGRESS_STORAGE_KEY,
+        JSON.stringify({
+          highestUnlockedIndex: this.highestUnlockedIndex,
+          levelCompleted: this.levelCompleted,
+          bestScores: this.bestScores,
+        })
+      );
+    } catch {
+      // Ignore storage write errors cleanly
+    }
+  }
+
+  /**
+   * Check whether a given 0-based level index is currently unlocked.
+   * @param {number} index
+   * @returns {boolean}
+   */
+  isLevelUnlocked(index) {
+    return Number.isInteger(index) &&
+      index >= 0 &&
+      index < PUZZLE_LEVELS.length &&
+      index <= this.highestUnlockedIndex;
+  }
+
+  /**
+   * Jump directly to a level only if it has been unlocked via progression.
+   * @param {number} index
+   * @returns {boolean} True if selected, false if locked/out of range
+   */
+  selectLevel(index) {
+    if (!this.isLevelUnlocked(index)) return false;
+    this.allComplete = false;
+    this.loadLevel(index);
+    return true;
+  }
+
+  /**
+   * Build card metadata for all 5 levels to render the Level Selection Screen.
+   */
+  getLevelSummaryList() {
+    return PUZZLE_LEVELS.map((level, index) => ({
+      index,
+      number: index + 1,
+      id: level.id,
+      name: level.name,
+      description: level.description,
+      difficulty: level.difficulty,
+      difficultyLabel: level.difficultyLabel,
+      accentKey: level.accentKey ?? 'amber',
+      roseLayout: level.roseLayout ?? 'ornate',
+      targetCount: level.targets.length,
+      timeLimitSeconds: level.timeLimitSeconds ?? null,
+      splitLanes: Boolean(level.splitLanes),
+      hasMovingShard: Boolean(level.movingShard?.enabled),
+      hasAxisDrift: Boolean(level.axisDriftRate && level.axisDriftRate > 0),
+      unlocked: this.isLevelUnlocked(index),
+      completed: Boolean(this.levelCompleted[index]),
+      bestScore: this.bestScores[index] ?? 0,
+      isCurrent: index === this.levelIndex,
+    }));
+  }
+
+  getUnlockedCount() {
+    return Math.min(PUZZLE_LEVELS.length, this.highestUnlockedIndex + 1);
+  }
+
+  /**
+   * Clear all saved unlock progress back to Level 1 only.
+   */
+  resetProgress() {
+    this.highestUnlockedIndex = 0;
+    this.levelCompleted = new Array(PUZZLE_LEVELS.length).fill(false);
+    this.bestScores = new Array(PUZZLE_LEVELS.length).fill(0);
+    if (this.storage) {
+      try {
+        this.storage.removeItem(PROGRESS_STORAGE_KEY);
+      } catch {
+        // Ignore storage errors
+      }
+    }
+    this.restartAll();
   }
 
   getInitialAxisAngleRad() {
@@ -455,6 +602,7 @@ export class PuzzleEngine {
     const level = PUZZLE_LEVELS[this.levelIndex];
     this.levelSolved = false;
     this.celebrationTimer = 0;
+    this.levelRunScoreStart = this.score;
 
     const targetAngleRad = ((level.targetAxisAngleDeg ?? 0) * Math.PI) / 180;
     this.axisChallenge = {
@@ -592,6 +740,17 @@ export class PuzzleEngine {
       levelBonus = PUZZLE_CONFIG.levelClearBonus * (this.levelIndex + 1);
       this.score += levelBonus;
       this.celebrationTimer = 2.2;
+
+      // Mark completed, record best score for this level, and unlock the next level
+      this.levelCompleted[this.levelIndex] = true;
+      const runPoints = Math.max(0, this.score - this.levelRunScoreStart);
+      if (runPoints > this.bestScores[this.levelIndex]) {
+        this.bestScores[this.levelIndex] = runPoints;
+      }
+      if (this.levelIndex + 1 < PUZZLE_LEVELS.length && this.highestUnlockedIndex < this.levelIndex + 1) {
+        this.highestUnlockedIndex = this.levelIndex + 1;
+      }
+      this.saveProgress();
 
       if (this.levelIndex >= PUZZLE_LEVELS.length - 1) {
         this.allComplete = true;

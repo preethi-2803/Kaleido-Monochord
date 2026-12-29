@@ -22,6 +22,9 @@ export class UIManager {
    *   onToggleLight?: () => void,
    *   onToggleInfo?: () => void,
    *   onTogglePause?: () => void,
+   *   onOpenLevels?: () => void,
+   *   onCloseLevels?: () => void,
+   *   onSelectLevel?: (index: number) => void,
    *   onFlipTide?: () => void,
    *   onCycleSymmetry?: () => void,
    *   onReset?: () => void,
@@ -33,6 +36,9 @@ export class UIManager {
     this.onToggleLight = callbacks.onToggleLight ?? (() => {});
     this.onToggleInfo = callbacks.onToggleInfo ?? (() => {});
     this.onTogglePause = callbacks.onTogglePause ?? (() => {});
+    this.onOpenLevels = callbacks.onOpenLevels ?? (() => {});
+    this.onCloseLevels = callbacks.onCloseLevels ?? (() => {});
+    this.onSelectLevel = callbacks.onSelectLevel ?? (() => {});
     this.onFlipTide = callbacks.onFlipTide ?? (() => {});
     this.onCycleSymmetry = callbacks.onCycleSymmetry ?? (() => {});
     this.onReset = callbacks.onReset ?? (() => {});
@@ -41,12 +47,22 @@ export class UIManager {
 
     this.elements = {
       btnNext: document.getElementById('btn-next'),
+      btnLevels: document.getElementById('btn-levels'),
       btnTide: document.getElementById('btn-tide'),
       btnPause: document.getElementById('btn-pause'),
       btnReset: document.getElementById('btn-reset'),
       btnSymmetry: document.getElementById('btn-symmetry'),
       btnShimmer: document.getElementById('btn-shimmer'),
       btnInfo: document.getElementById('btn-info'),
+
+      // Level selection screen modal
+      levelSelectOverlay: document.getElementById('level-select-overlay'),
+      levelSelectProgress: document.getElementById('level-select-progress'),
+      levelGrid: document.getElementById('level-grid'),
+      btnLevelsClose: document.getElementById('btn-levels-close'),
+      btnLevelsContinue: document.getElementById('btn-levels-continue'),
+      btnLevelsStart1: document.getElementById('btn-levels-start-1'),
+      btnPauseLevels: document.getElementById('btn-pause-levels'),
 
       // Top mission strip
       puzzleBadge: document.getElementById('puzzle-badge'),
@@ -118,8 +134,13 @@ export class UIManager {
     this.lastPauseSig = '';
     /** @type {string} */
     this.lastGuideText = '';
+    /** @type {string} */
+    this.lastLevelSelectSig = '';
 
     this.handleNextClick = () => this.onNextPuzzle();
+    this.handleOpenLevelsClick = () => this.onOpenLevels();
+    this.handleCloseLevelsClick = () => this.onCloseLevels();
+    this.handleStartLevel1Click = () => this.onSelectLevel(0);
     this.handleTideClick = () => this.onFlipTide();
     this.handlePauseClick = () => this.onTogglePause();
     this.handleSymmetryClick = () => this.onCycleSymmetry();
@@ -129,6 +150,11 @@ export class UIManager {
     this.handleInfoClick = () => this.onToggleInfo();
 
     this.elements.btnNext?.addEventListener('click', this.handleNextClick);
+    this.elements.btnLevels?.addEventListener('click', this.handleOpenLevelsClick);
+    this.elements.btnLevelsClose?.addEventListener('click', this.handleCloseLevelsClick);
+    this.elements.btnLevelsContinue?.addEventListener('click', this.handleCloseLevelsClick);
+    this.elements.btnLevelsStart1?.addEventListener('click', this.handleStartLevel1Click);
+    this.elements.btnPauseLevels?.addEventListener('click', this.handleOpenLevelsClick);
     this.elements.btnTide?.addEventListener('click', this.handleTideClick);
     this.elements.btnPause?.addEventListener('click', this.handlePauseClick);
     this.elements.btnReset?.addEventListener('click', this.handleResetClick);
@@ -138,6 +164,127 @@ export class UIManager {
     this.elements.btnResume?.addEventListener('click', this.handlePauseClick);
     this.elements.btnPauseRestart?.addEventListener('click', this.handleResetClick);
     this.elements.btnPauseRestartAll?.addEventListener('click', this.handleRestartAllClick);
+  }
+
+  /**
+   * Show or hide the polished Level Selection Screen and render all 5 level cards
+   * with difficulty diamonds, feature tags, unlock states, and best scores.
+   * @param {boolean} open
+   * @param {Array<{
+   *   index: number, number: number, name: string, description: string,
+   *   difficulty: number, difficultyLabel: string, accentKey: string,
+   *   targetCount: number, timeLimitSeconds: number | null, splitLanes: boolean,
+   *   hasMovingShard: boolean, hasAxisDrift: boolean,
+   *   unlocked: boolean, completed: boolean, bestScore: number, isCurrent: boolean,
+   * }>} levels
+   * @param {number} unlockedCount
+   */
+  setLevelSelectOpen(open, levels, unlockedCount) {
+    const sig = `${open}:${unlockedCount}:${levels.map((l) => `${l.unlocked ? 1 : 0}${l.completed ? 1 : 0}${l.isCurrent ? 1 : 0}${l.bestScore}`).join('|')}`;
+    if (sig === this.lastLevelSelectSig) return;
+    this.lastLevelSelectSig = sig;
+
+    if (this.elements.btnLevels) {
+      this.elements.btnLevels.setAttribute('aria-pressed', String(open));
+    }
+    if (this.elements.levelSelectOverlay) {
+      this.elements.levelSelectOverlay.hidden = !open;
+    }
+    if (!open) return;
+
+    if (this.elements.levelSelectProgress) {
+      this.elements.levelSelectProgress.textContent = `${unlockedCount} / ${levels.length} Unlocked`;
+    }
+
+    const grid = this.elements.levelGrid;
+    if (!grid) return;
+    grid.innerHTML = '';
+
+    for (const lvl of levels) {
+      const card = document.createElement('button');
+      card.type = 'button';
+      const classes = ['level-card'];
+      if (lvl.unlocked) classes.push('unlocked');
+      else classes.push('locked');
+      if (lvl.completed) classes.push('completed');
+      if (lvl.isCurrent) classes.push('current');
+      card.className = classes.join(' ');
+      card.dataset.accent = lvl.accentKey;
+      card.dataset.levelIndex = String(lvl.index);
+      card.disabled = !lvl.unlocked;
+      card.setAttribute('aria-label', `Level ${lvl.number}: ${lvl.name}, ${lvl.difficultyLabel}, ${lvl.unlocked ? 'Unlocked' : 'Locked'}`);
+
+      // Card header row: numeral + status pill
+      const head = document.createElement('div');
+      head.className = 'level-card-head';
+      const num = document.createElement('span');
+      num.className = 'level-num';
+      num.textContent = String(lvl.number).padStart(2, '0');
+      const status = document.createElement('span');
+      status.className = 'level-status';
+      status.textContent = lvl.completed
+        ? `✓ ${lvl.bestScore} pts`
+        : lvl.isCurrent
+          ? 'Current'
+          : lvl.unlocked
+            ? 'Ready'
+            : 'Locked';
+      head.appendChild(num);
+      head.appendChild(status);
+      card.appendChild(head);
+
+      // Level title
+      const title = document.createElement('h3');
+      title.className = 'level-card-title';
+      title.textContent = lvl.name;
+      card.appendChild(title);
+
+      // Difficulty diamond pips + label
+      const diffRow = document.createElement('div');
+      diffRow.className = 'level-diff-row';
+      const pips = document.createElement('span');
+      pips.className = 'level-diff-pips';
+      const filled = '◆'.repeat(lvl.difficulty);
+      const empty = '◇'.repeat(Math.max(0, 5 - lvl.difficulty));
+      pips.textContent = `${filled}${empty}`;
+      const diffLabel = document.createElement('span');
+      diffLabel.className = 'level-diff-label';
+      diffLabel.textContent = lvl.difficultyLabel;
+      diffRow.appendChild(pips);
+      diffRow.appendChild(diffLabel);
+      card.appendChild(diffRow);
+
+      // Compact feature tags
+      const tags = document.createElement('div');
+      tags.className = 'level-tags';
+      const tagTexts = [
+        `${lvl.targetCount} Target${lvl.targetCount > 1 ? 's' : ''}`,
+        lvl.timeLimitSeconds ? `${lvl.timeLimitSeconds}s` : 'Untimed',
+      ];
+      if (lvl.splitLanes) tagTexts.push('Split Lanes');
+      if (lvl.hasMovingShard) tagTexts.push('Moving Shard');
+      if (lvl.hasAxisDrift) tagTexts.push('Drifting Axis');
+      for (const t of tagTexts) {
+        const tag = document.createElement('span');
+        tag.className = 'level-tag';
+        tag.textContent = t;
+        tags.appendChild(tag);
+      }
+      card.appendChild(tags);
+
+      // Footer cue
+      const foot = document.createElement('span');
+      foot.className = 'level-card-foot';
+      foot.textContent = lvl.unlocked
+        ? (lvl.completed ? 'Replay Level' : 'Play Level')
+        : `Clear Level ${lvl.number - 1} to unlock`;
+      card.appendChild(foot);
+
+      if (lvl.unlocked) {
+        card.addEventListener('click', () => this.onSelectLevel(lvl.index));
+      }
+      grid.appendChild(card);
+    }
   }
 
   /**
@@ -415,6 +562,11 @@ export class UIManager {
 
   destroy() {
     this.elements.btnNext?.removeEventListener('click', this.handleNextClick);
+    this.elements.btnLevels?.removeEventListener('click', this.handleOpenLevelsClick);
+    this.elements.btnLevelsClose?.removeEventListener('click', this.handleCloseLevelsClick);
+    this.elements.btnLevelsContinue?.removeEventListener('click', this.handleCloseLevelsClick);
+    this.elements.btnLevelsStart1?.removeEventListener('click', this.handleStartLevel1Click);
+    this.elements.btnPauseLevels?.removeEventListener('click', this.handleOpenLevelsClick);
     this.elements.btnTide?.removeEventListener('click', this.handleTideClick);
     this.elements.btnPause?.removeEventListener('click', this.handlePauseClick);
     this.elements.btnReset?.removeEventListener('click', this.handleResetClick);
