@@ -602,6 +602,19 @@ export class KaleidoGame {
       this.physics.setAxisRotateInput(0);
     }
 
+    // Gentle pre-lock axis drift on Broken Axis while user is not actively rotating it
+    const driftRate = this.puzzle.getAxisDriftRate();
+    if (
+      driftRate > 0 &&
+      !this.puzzle.axisChallenge.isAligned &&
+      !this.puzzle.levelSolved &&
+      !this.physics.axisHandleDragging &&
+      this.input.getAxisRotateInput() === 0
+    ) {
+      const dir = this.puzzle.axisChallenge.errorDeg >= 0 ? 1 : -1;
+      this.physics.rotateAxesBy(dir * driftRate * clampedDt);
+    }
+
     this.physics.step(clampedDt);
 
     // Advance exact ratio & symmetry axis puzzle evaluation

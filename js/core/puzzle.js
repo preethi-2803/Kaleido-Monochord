@@ -85,12 +85,26 @@ export const PUZZLE_LEVELS = Object.freeze([
   }),
   Object.freeze({
     id: 'lvl-4',
-    name: 'Rose Harmonics',
-    description: 'Level the -31° axis and tune Major 6th, Fourth, and Minor 3rd.',
+    name: 'Broken Axis',
+    description: 'Steer the severely broken -37° axis and lock 3 ratios around a complex trefoil shard.',
     roseLayout: 'ornate',
-    tideScale: 0.88,
+    tideScale: 1.45,
+    tidePeriodSeconds: 7.2,
+    timeLimitSeconds: 50,
+    lockTolerance: 0.013,
+    holdSeconds: 0.80,
+    axisDriftRate: 0.032, // Gentle creep (~1.8°/s) while misaligned; stops once aligned
+    movingShard: Object.freeze({
+      enabled: true,
+      pattern: 'rose3',
+      speed: 0.78,
+      radiusRatio: 0.054,
+      amplitudeXRatio: 0.62,
+      amplitudeYRatio: 0.62,
+      knockStrength: 0.48,
+    }),
     guided: false,
-    initialAxisOffsetDeg: -31,
+    initialAxisOffsetDeg: -37,
     targetAxisAngleDeg: 0,
     targets: Object.freeze([
       Object.freeze({ id: 't4-1', stringId: 'str-2', stringKey: '2', targetP: 3 / 5, segRatio: '3:2', interval: 'Major 6th', pitchRatio: '5:3' }),
@@ -307,6 +321,14 @@ export class PuzzleEngine {
   }
 
   /**
+   * Optional gentle drift rate (rad/s) applied while the symmetry axis is misaligned.
+   * @returns {number}
+   */
+  getAxisDriftRate() {
+    return this.getCurrentLevel().axisDriftRate ?? 0;
+  }
+
+  /**
    * Produce step-by-step guided coaching text & cue target for Level 1 (or concise goal otherwise).
    * @returns {{
    *   step: number,
@@ -339,6 +361,10 @@ export class PuzzleEngine {
         text = remaining === 2
           ? 'Split lanes · Lock upper S2 (2:1) & lower S5 (1:2) against the tide'
           : 'One lane locked — hold the opposite lane ratio steady!';
+      } else if (level.movingShard?.pattern === 'rose3') {
+        text = remaining > 0
+          ? `Broken Axis · Align -37° axis & lock ${remaining} ratio${remaining > 1 ? 's' : ''} (tight ${level.timeLimitSeconds}s limit)`
+          : 'All ratios locked — repair the broken axis to 0°!';
       } else if (level.movingShard?.enabled) {
         text = remaining > 0
           ? `Reversing Tides · Lock ${remaining} remaining target${remaining > 1 ? 's' : ''} — watch the moving shard`

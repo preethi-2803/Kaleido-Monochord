@@ -1111,14 +1111,15 @@ export class SceneRenderer {
     const { bounds } = physics;
     const { centerX, centerY, radius } = bounds;
 
-    // 1. Faint dashed Lissajous figure-8 orbit preview so players can time holds fairly
+    // 1. Faint dashed orbit preview (figure-8 or 3-lobe rose curve) so players can time holds fairly
     ctx.save();
     ctx.beginPath();
-    const samples = 64;
+    const samples = ms.pattern === 'rose3' ? 96 : 64;
     for (let i = 0; i <= samples; i += 1) {
       const a = (i / samples) * TWO_PI;
-      const px = centerX + Math.sin(a) * ms.amplitudeXRatio * radius;
-      const py = centerY + Math.sin(a * 2) * ms.amplitudeYRatio * radius;
+      const pt = physics.sampleMovingShardPath(a, ms);
+      const px = centerX + pt.xRatio * radius;
+      const py = centerY + pt.yRatio * radius;
       if (i === 0) ctx.moveTo(px, py);
       else ctx.lineTo(px, py);
     }

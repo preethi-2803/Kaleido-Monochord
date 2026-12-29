@@ -677,6 +677,7 @@ export class PhysicsWorld {
     const ax = cfg.amplitudeXRatio ?? 0.60;
     const ay = cfg.amplitudeYRatio ?? 0.36;
     this.movingShard = {
+      pattern: cfg.pattern ?? 'figure8',
       phase: 0,
       speed: cfg.speed ?? 0.62,
       radiusRatio: cfg.radiusRatio ?? 0.052,
@@ -695,7 +696,28 @@ export class PhysicsWorld {
   }
 
   /**
-   * Advance the autonomous moving shard along a smooth Lissajous figure-8 arc,
+   * Sample normalized (xRatio, yRatio) along the moving shard's parametric path.
+   * Supports 'figure8' (Lissajous) and 'rose3' (3-lobe trefoil rose curve).
+   * @param {number} phase
+   * @param {{ pattern: string, amplitudeXRatio: number, amplitudeYRatio: number }} ms
+   * @returns {{ xRatio: number, yRatio: number }}
+   */
+  sampleMovingShardPath(phase, ms) {
+    if (ms.pattern === 'rose3') {
+      // r(theta) = cos(3 * theta) modulated slightly so center isn't over-crowded
+      const radial = 0.28 + 0.72 * Math.cos(3 * phase);
+      const xRatio = Math.cos(phase) * radial * ms.amplitudeXRatio;
+      const yRatio = Math.sin(phase) * radial * ms.amplitudeYRatio;
+      return { xRatio, yRatio };
+    }
+    return {
+      xRatio: Math.sin(phase) * ms.amplitudeXRatio,
+      yRatio: Math.sin(phase * 2) * ms.amplitudeYRatio,
+    };
+  }
+
+  /**
+   * Advance the autonomous moving shard along its configured path,
    * modulated subtly by the reversing tide, and deflect nearby player shards.
    * @param {number} dt
    */
@@ -710,8 +732,9 @@ export class PhysicsWorld {
     const tideBoost = 1 + Math.abs(this.tideStrength) * 0.25;
     ms.phase = (ms.phase + ms.speed * tideBoost * dt) % TWO_PI;
 
-    const nextX = Math.sin(ms.phase) * ms.amplitudeXRatio;
-    const nextY = Math.sin(ms.phase * 2) * ms.amplitudeYRatio;
+    const pos = this.sampleMovingShardPath(ms.phase, ms);
+    const nextX = pos.xRatio;
+    const nextY = pos.yRatio;
 
     ms.xRatio = nextX;
     ms.yRatio = nextY;
