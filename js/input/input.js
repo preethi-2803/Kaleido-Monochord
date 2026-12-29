@@ -61,6 +61,8 @@ export class InputManager {
 
     /** @type {Set<string>} */
     this.keysDown = new Set();
+    /** @type {number | null} */
+    this.activePointerId = null;
 
     /** @type {PointerState} */
     this.pointer = {
@@ -79,13 +81,16 @@ export class InputManager {
       secondaryDown: false,
       buttonsMask: 0,
       wheelDeltaY: 0,
+      pointerType: 'mouse',
     };
 
     // Bind listeners once for clean add/remove symmetry
     this.handlePointerMove = this.onPointerMove.bind(this);
     this.handlePointerDown = this.onPointerDown.bind(this);
     this.handlePointerUp = this.onPointerUp.bind(this);
+    this.handlePointerCancel = this.onPointerCancel.bind(this);
     this.handlePointerLeave = this.onPointerLeave.bind(this);
+    this.handleContextMenu = this.onContextMenu.bind(this);
     this.handleWheel = this.onWheel.bind(this);
     this.handleKeyDown = this.onKeyDown.bind(this);
     this.handleKeyUp = this.onKeyUp.bind(this);
@@ -95,10 +100,12 @@ export class InputManager {
   }
 
   attach() {
-    this.target.addEventListener('pointermove', this.handlePointerMove);
-    this.target.addEventListener('pointerdown', this.handlePointerDown);
+    this.target.addEventListener('pointermove', this.handlePointerMove, { passive: false });
+    this.target.addEventListener('pointerdown', this.handlePointerDown, { passive: false });
     window.addEventListener('pointerup', this.handlePointerUp);
+    window.addEventListener('pointercancel', this.handlePointerCancel);
     this.target.addEventListener('pointerleave', this.handlePointerLeave);
+    this.target.addEventListener('contextmenu', this.handleContextMenu);
     this.target.addEventListener('wheel', this.handleWheel, { passive: true });
 
     window.addEventListener('keydown', this.handleKeyDown);
@@ -133,6 +140,12 @@ export class InputManager {
 
   /** @param {PointerEvent} event */
   onPointerMove(event) {
+    // Ignore secondary touches while dragging with an active touch pointer
+    if (this.activePointerId !== null && event.pointerId !== this.activePointerId) return;
+    if (event.pointerType === 'touch') {
+      event.preventDefault?.();
+    }
+    this.pointer.pointerType = event.pointerType || 'mouse';
     this.updatePointerPosition(event);
     this.pointer.buttonsMask = event.buttons;
     this.onPointerMoveCallback(this.pointer);
@@ -140,22 +153,69 @@ export class InputManager {
 
   /** @param {PointerEvent} event */
   onPointerDown(event) {
+    // Only track one active drag pointer at a time for rock-solid multi-touch safety
+    if (this.activePointerId !== null && event.pointerId !== this.activePointerId) return;
+    if (event.pointerType === 'touch') {
+      event.preventDefault?.();
+    }
     this.target.focus?.({ preventScroll: true });
+    this.activePointerId = event.pointerId ?? null;
+    if (this.activePointerId !== null) {
+      try {
+        this.target.setPointerCapture?.(this.activePointerId);
+      } catch {
+        // Ignore if capture is unsupported or unavailable
+      }
+    }
+    this.pointer.pointerType = event.pointerType || 'mouse';
     this.updatePointerPosition(event);
     this.pointer.prevXRatio = this.pointer.xRatio;
     this.pointer.prevYRatio = this.pointer.yRatio;
     this.pointer.buttonsMask = event.buttons;
-    this.pointer.primaryDown = (event.buttons & 1) === 1 || event.button === 0;
+    this.pointer.primaryDown =
+      event.pointerType === 'touch' || (event.buttons & 1) === 1 || event.button === 0;
     this.pointer.secondaryDown = (event.buttons & 2) === 2 || event.button === 2;
     this.onPointerDownCallback(this.pointer);
   }
 
   /** @param {PointerEvent} event */
   onPointerUp(event) {
+    if (this.activePointerId !== null && event.pointerId !== undefined && event.pointerId !== this.activePointerId) {
+      return;
+    }
+    if (this.activePointerId !== null) {
+      try {
+        this.target.releasePointerCapture?.(this.activePointerId);
+      } catch {
+        // Ignore release errors when pointer wasn't captured
+      }
+      this.activePointerId = null;
+    }
     this.pointer.buttonsMask = event.buttons;
     this.pointer.primaryDown = (event.buttons & 1) === 1;
     this.pointer.secondaryDown = (event.buttons & 2) === 2;
+    if (this.pointer.pointerType === 'touch') {
+      this.pointer.inside = false;
+    }
     this.onPointerUpCallback(this.pointer);
+  }
+
+  /** @param {PointerEvent} event */
+  onPointerCancel(event) {
+    if (this.activePointerId !== null && event.pointerId !== undefined && event.pointerId !== this.activePointerId) {
+      return;
+    }
+    this.activePointerId = null;
+    this.pointer.primaryDown = false;
+    this.pointer.secondaryDown = false;
+    this.pointer.buttonsMask = 0;
+    this.pointer.inside = false;
+    this.onPointerUpCallback(this.pointer);
+  }
+
+  /** @param {MouseEvent} event */
+  onContextMenu(event) {
+    event.preventDefault?.();
   }
 
   onPointerLeave() {
@@ -200,6 +260,7 @@ export class InputManager {
 
   onWindowBlur() {
     this.keysDown.clear();
+    this.activePointerId = null;
     this.pointer.primaryDown = false;
     this.pointer.secondaryDown = false;
     this.pointer.buttonsMask = 0;
@@ -243,6 +304,7 @@ export class InputManager {
    * Reset pointer highlight & transient state back to neutral center.
    */
   resetPointer() {
+    this.activePointerId = null;
     this.pointer.inside = false;
     this.pointer.xRatio = 0;
     this.pointer.yRatio = 0;
@@ -279,7 +341,9 @@ export class InputManager {
     this.target.removeEventListener('pointermove', this.handlePointerMove);
     this.target.removeEventListener('pointerdown', this.handlePointerDown);
     window.removeEventListener('pointerup', this.handlePointerUp);
+    window.removeEventListener('pointercancel', this.handlePointerCancel);
     this.target.removeEventListener('pointerleave', this.handlePointerLeave);
+    this.target.removeEventListener('contextmenu', this.handleContextMenu);
     this.target.removeEventListener('wheel', this.handleWheel);
 
     window.removeEventListener('keydown', this.handleKeyDown);

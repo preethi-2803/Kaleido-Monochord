@@ -1039,13 +1039,14 @@ export class PhysicsWorld {
    * @param {number} yRatio
    * @returns {boolean}
    */
-  hitTestAxisHandle(xRatio, yRatio) {
+  hitTestAxisHandle(xRatio, yRatio, toleranceMultiplier = 1) {
     const handle = this.getAxisHandlePosition();
-    return Math.hypot(xRatio - handle.xRatio, yRatio - handle.yRatio) <= AXIS_CONFIG.handleHitRadiusRatio;
+    return Math.hypot(xRatio - handle.xRatio, yRatio - handle.yRatio) <= AXIS_CONFIG.handleHitRadiusRatio * toleranceMultiplier;
   }
 
   /**
    * Recompute centered rose window layout metrics from logical canvas dimensions.
+   * Adapts smoothly across desktop, ultrawide, tablet, portrait phone, and short landscape screens.
    * @param {number} width
    * @param {number} height
    * @returns {RoseBounds}
@@ -1055,12 +1056,23 @@ export class PhysicsWorld {
     const safeHeight = Math.max(1, height);
     const minDim = Math.min(safeWidth, safeHeight);
 
+    let radius = minDim * ROSE_GEOMETRY.paddingFactor;
+    if (safeHeight <= 520) {
+      // Short landscape phones (e.g. 667x375, 844x390): leave clean room for slim top/bottom HUD
+      const availH = Math.max(150, safeHeight - 104);
+      radius = Math.min(safeWidth * 0.40, availH * 0.48);
+    } else if (safeWidth < 520 && safeHeight > safeWidth) {
+      // Narrow portrait phones (e.g. 360x740, 390x844): maximize playable rose width safely
+      const availH = Math.max(200, safeHeight - 168);
+      radius = Math.min(safeWidth * 0.445, availH * 0.46);
+    }
+
     this.bounds = {
       width: safeWidth,
       height: safeHeight,
       centerX: safeWidth * 0.5,
       centerY: safeHeight * 0.5,
-      radius: minDim * ROSE_GEOMETRY.paddingFactor,
+      radius: Math.max(72, radius),
     };
 
     return this.bounds;
@@ -1620,10 +1632,10 @@ export class PhysicsWorld {
     return this.pluckString(best.id, 0.9, normX, { bothSegments: best.divisionPoint !== null });
   }
 
-  hitTestShard(xRatio, yRatio) {
+  hitTestShard(xRatio, yRatio, toleranceMultiplier = 1) {
     for (let i = this.shards.length - 1; i >= 0; i -= 1) {
       const shard = this.shards[i];
-      const hitR = shard.sizeRatio * 1.24;
+      const hitR = shard.sizeRatio * 1.24 * toleranceMultiplier;
       if (Math.hypot(xRatio - shard.xRatio, yRatio - shard.yRatio) <= hitR) {
         return i;
       }
@@ -1631,13 +1643,13 @@ export class PhysicsWorld {
     return -1;
   }
 
-  hitTestString(xRatio, yRatio) {
+  hitTestString(xRatio, yRatio, toleranceMultiplier = 1) {
     let best = null;
-    let bestDist = INTERACTION_CONFIG.stringHitThresholdRatio;
+    let bestDist = INTERACTION_CONFIG.stringHitThresholdRatio * toleranceMultiplier;
 
     for (const str of this.strings) {
       const { xHalfRatio } = getChordHalfSpan(str.yRatio);
-      if (Math.abs(xRatio) > xHalfRatio + 0.02) continue;
+      if (Math.abs(xRatio) > xHalfRatio + 0.02 * toleranceMultiplier) continue;
       const d = Math.abs(yRatio - str.yRatio);
       if (d < bestDist) {
         bestDist = d;

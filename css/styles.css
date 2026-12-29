@@ -50,6 +50,8 @@ body {
   color: var(--text-primary);
   font-family: var(--font-ui);
   -webkit-font-smoothing: antialiased;
+  overscroll-behavior: none;
+  -webkit-touch-callout: none;
   user-select: none;
 }
 
@@ -83,7 +85,11 @@ body {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  padding: var(--space-md);
+  padding:
+    max(var(--space-md), env(safe-area-inset-top))
+    max(var(--space-md), env(safe-area-inset-right))
+    max(var(--space-md), env(safe-area-inset-bottom))
+    max(var(--space-md), env(safe-area-inset-left));
 }
 
 /* Hide in-game chrome cleanly while on the Main Menu */
@@ -1387,6 +1393,22 @@ kbd {
   font-size: 1rem;
 }
 
+@media (max-width: 1024px) {
+  .hud-header {
+    gap: 0.4rem;
+  }
+
+  .puzzle-strip {
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+
+  .hud-actions {
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+}
+
 @media (max-width: 720px) {
   .game-subtitle {
     display: none;
@@ -1394,18 +1416,168 @@ kbd {
 
   .hud-header {
     justify-content: center;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.35rem;
   }
 
   .title-plate {
-    padding: 0.34rem 0.62rem;
+    align-self: center;
+    padding: 0.3rem 0.65rem;
+    text-align: center;
+  }
+
+  .puzzle-strip {
+    justify-content: center;
+    padding: 0.28rem 0.55rem;
+    font-size: 0.72rem;
+    gap: 0.36rem;
+  }
+
+  .hud-actions {
+    display: flex;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    justify-content: flex-start;
+    padding-bottom: 0.1rem;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .hud-actions::-webkit-scrollbar {
+    display: none;
+  }
+
+  .hud-btn {
+    flex: 0 0 auto;
+    padding: 0.32rem 0.56rem;
+    font-size: 0.7rem;
+  }
+
+  .hud-footer {
+    justify-content: center;
+    gap: 0.32rem;
+  }
+
+  .guide-pill {
+    max-width: 100%;
+    font-size: 0.68rem;
+    padding: 0.24rem 0.62rem;
+  }
+
+  .ratio-chip {
+    font-size: 0.66rem;
+    padding: 0.22rem 0.5rem;
+  }
+
+  .status-pill {
+    font-size: 0.66rem;
+    padding: 0.24rem 0.58rem;
+  }
+
+  .settings-groups,
+  .howto-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .level-grid {
+    grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+  }
+
+  .level-select-hint {
+    margin-left: 0;
+    width: 100%;
+    text-align: center;
   }
 
   .hud-info-panel {
     top: auto;
-    bottom: calc(var(--space-md) + 3.2rem);
+    bottom: calc(var(--space-md) + 3.4rem);
     left: var(--space-md);
     right: var(--space-md);
     width: auto;
+    max-height: 55dvh;
+  }
+}
+
+/* Short landscape phones (e.g. 667x375, 844x390) */
+@media (max-height: 520px) {
+  .ui-root {
+    padding:
+      max(0.35rem, env(safe-area-inset-top))
+      max(0.5rem, env(safe-area-inset-right))
+      max(0.35rem, env(safe-area-inset-bottom))
+      max(0.5rem, env(safe-area-inset-left));
+  }
+
+  .game-subtitle,
+  .menu-meta {
+    display: none;
+  }
+
+  .hud-header {
+    gap: 0.28rem;
+  }
+
+  .title-plate {
+    padding: 0.22rem 0.55rem;
+  }
+
+  .game-title {
+    font-size: 0.85rem;
+  }
+
+  .puzzle-strip,
+  .ratio-chip,
+  .guide-pill,
+  .status-pill {
+    padding: 0.18rem 0.5rem;
+    font-size: 0.65rem;
+  }
+
+  .hud-btn {
+    padding: 0.22rem 0.5rem;
+    font-size: 0.68rem;
+  }
+
+  .menu-card,
+  .submodal-card,
+  .pause-card,
+  .outcome-card,
+  .level-select-panel {
+    padding: 1rem 1.25rem;
+  }
+}
+
+/* Ensure every overlay modal scrolls safely on small/landscape screens */
+.menu-card,
+.submodal-card,
+.pause-card,
+.outcome-card,
+.level-select-panel {
+  max-height: calc(100dvh - 1.5rem);
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Comfortable touch targets on coarse-pointer mobile/tablet devices */
+@media (pointer: coarse) {
+  .hud-btn {
+    min-height: 2.25rem;
+    padding-inline: 0.7rem;
+  }
+
+  .menu-btn {
+    min-height: 2.75rem;
+  }
+
+  .settings-range,
+  .audio-slider-row input[type="range"] {
+    min-height: 2rem;
+  }
+
+  .settings-select {
+    min-height: 2.25rem;
   }
 }
 

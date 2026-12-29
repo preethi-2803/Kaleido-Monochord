@@ -155,6 +155,8 @@ export class KaleidoGame {
     this.reducedMotionMedia?.addEventListener?.('change', this.handleMotionChange);
     this.handleFullscreenChange = () => this.syncSettingsUi();
     document.addEventListener?.('fullscreenchange', this.handleFullscreenChange);
+    this.handleOrientationResize = () => this.resize();
+    window.addEventListener?.('orientationchange', this.handleOrientationResize);
   }
 
   /**
@@ -309,15 +311,17 @@ export class KaleidoGame {
     this.audio.unlock();
     if (this.isInputBlocked() || !pointer.primaryDown) return;
 
-    // 1. Grab the outer-rim axis rotation handle first if clicked
-    if (this.physics.hitTestAxisHandle(pointer.xRatio, pointer.yRatio)) {
+    const touchScale = pointer.pointerType === 'touch' ? 1.48 : 1;
+
+    // 1. Grab the outer-rim axis rotation handle first if clicked / tapped
+    if (this.physics.hitTestAxisHandle(pointer.xRatio, pointer.yRatio, touchScale)) {
       this.physics.axisHandleDragging = true;
       this.audio.playShardGrab();
       this.updateCursor(pointer);
       return;
     }
 
-    const shardIdx = this.physics.hitTestShard(pointer.xRatio, pointer.yRatio);
+    const shardIdx = this.physics.hitTestShard(pointer.xRatio, pointer.yRatio, touchScale);
     if (shardIdx !== -1) {
       this.draggedShardIndex = shardIdx;
       const shard = this.physics.shards[shardIdx];
@@ -334,7 +338,7 @@ export class KaleidoGame {
       return;
     }
 
-    const hitString = this.physics.hitTestString(pointer.xRatio, pointer.yRatio);
+    const hitString = this.physics.hitTestString(pointer.xRatio, pointer.yRatio, touchScale);
     if (hitString) {
       this.draggedStringId = hitString.id;
       const { xHalfRatio } = getChordHalfSpan(hitString.yRatio);
@@ -1214,6 +1218,7 @@ export class KaleidoGame {
     this.stopLoop();
     this.reducedMotionMedia?.removeEventListener?.('change', this.handleMotionChange);
     document.removeEventListener?.('fullscreenchange', this.handleFullscreenChange);
+    window.removeEventListener?.('orientationchange', this.handleOrientationResize);
     this.input.destroy();
     this.ui.destroy();
     this.audio.destroy();
