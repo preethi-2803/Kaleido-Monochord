@@ -8,23 +8,31 @@ export class UIManager {
    * @param {{
    *   onToggleLight?: () => void,
    *   onToggleInfo?: () => void,
+   *   onCycleSymmetry?: () => void,
+   *   onReset?: () => void,
    * }} [callbacks]
    */
   constructor(callbacks = {}) {
     this.onToggleLight = callbacks.onToggleLight ?? (() => {});
     this.onToggleInfo = callbacks.onToggleInfo ?? (() => {});
+    this.onCycleSymmetry = callbacks.onCycleSymmetry ?? (() => {});
+    this.onReset = callbacks.onReset ?? (() => {});
 
     this.elements = {
+      btnSymmetry: document.getElementById('btn-symmetry'),
+      btnReset: document.getElementById('btn-reset'),
       btnShimmer: document.getElementById('btn-shimmer'),
       btnInfo: document.getElementById('btn-info'),
       infoPanel: document.getElementById('hud-info-panel'),
       infoMode: document.getElementById('info-mode'),
+      infoSymmetry: document.getElementById('info-symmetry'),
+      infoShard: document.getElementById('info-shard'),
+      infoStrings: document.getElementById('info-strings'),
       infoViewport: document.getElementById('info-viewport'),
       infoDpr: document.getElementById('info-dpr'),
       infoFps: document.getElementById('info-fps'),
       infoPointer: document.getElementById('info-pointer'),
       infoPolar: document.getElementById('info-polar'),
-      infoButtons: document.getElementById('info-buttons'),
       infoKeys: document.getElementById('info-keys'),
       statusText: document.getElementById('status-text'),
     };
@@ -34,11 +42,25 @@ export class UIManager {
     /** @type {number} */
     this.lastHudRefresh = 0;
 
+    this.handleSymmetryClick = () => this.onCycleSymmetry();
+    this.handleResetClick = () => this.onReset();
     this.handleLightClick = () => this.onToggleLight();
     this.handleInfoClick = () => this.onToggleInfo();
 
+    this.elements.btnSymmetry?.addEventListener('click', this.handleSymmetryClick);
+    this.elements.btnReset?.addEventListener('click', this.handleResetClick);
     this.elements.btnShimmer?.addEventListener('click', this.handleLightClick);
     this.elements.btnInfo?.addEventListener('click', this.handleInfoClick);
+  }
+
+  /**
+   * Update symmetry button label (e.g. "Sym 6×").
+   * @param {number} order
+   */
+  setSymmetryOrder(order) {
+    if (this.elements.btnSymmetry) {
+      this.elements.btnSymmetry.textContent = `Sym ${order}×`;
+    }
   }
 
   /**
@@ -52,7 +74,7 @@ export class UIManager {
   }
 
   /**
-   * Sync visibility of the collapsible architecture/diagnostics panel.
+   * Sync visibility of the collapsible diagnostics panel.
    * @param {boolean} open
    */
   setInfoOpen(open) {
@@ -84,6 +106,10 @@ export class UIManager {
    *   height: number,
    *   dpr: number,
    *   fps: number,
+   *   symmetryOrder: number,
+   *   selectedShard: string,
+   *   activeStrings: number,
+   *   totalStrings: number,
    *   input: import('../input/input.js').InputSnapshot,
    * }} state
    */
@@ -93,6 +119,11 @@ export class UIManager {
 
     const { elements } = this;
     if (elements.infoMode) elements.infoMode.textContent = state.mode;
+    if (elements.infoSymmetry) elements.infoSymmetry.textContent = `${state.symmetryOrder}-fold`;
+    if (elements.infoShard) elements.infoShard.textContent = state.selectedShard;
+    if (elements.infoStrings) {
+      elements.infoStrings.textContent = `${state.activeStrings} / ${state.totalStrings} active`;
+    }
     if (elements.infoViewport) {
       elements.infoViewport.textContent = `${Math.round(state.width)}×${Math.round(state.height)}`;
     }
@@ -110,20 +141,16 @@ export class UIManager {
         ? `${pointer.radiusNormalized.toFixed(2)}R, ${Math.round(pointer.angleDegrees)}°`
         : '—';
     }
-    if (elements.infoButtons) {
-      const held = [];
-      if (pointer.primaryDown) held.push('Left');
-      if (pointer.secondaryDown) held.push('Right');
-      elements.infoButtons.textContent = held.length > 0 ? held.join(' + ') : 'None';
-    }
     if (elements.infoKeys) {
       elements.infoKeys.textContent = activeKeys.length > 0
-        ? activeKeys.slice(0, 3).map((code) => code.replace(/^Key|^Digit/, '')).join(', ')
+        ? activeKeys.slice(0, 3).map((code) => code.replace(/^Key|^Digit|^Arrow/, '')).join(', ')
         : 'None';
     }
   }
 
   destroy() {
+    this.elements.btnSymmetry?.removeEventListener('click', this.handleSymmetryClick);
+    this.elements.btnReset?.removeEventListener('click', this.handleResetClick);
     this.elements.btnShimmer?.removeEventListener('click', this.handleLightClick);
     this.elements.btnInfo?.removeEventListener('click', this.handleInfoClick);
   }

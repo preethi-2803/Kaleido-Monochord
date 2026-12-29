@@ -130,7 +130,9 @@ body {
 .hud-actions {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 0.45rem;
   pointer-events: auto;
 }
 

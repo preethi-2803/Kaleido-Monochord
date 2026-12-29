@@ -1,19 +1,23 @@
 /**
  * Unified keyboard and mouse input manager.
- * Tracks held keys, pointer coordinates, mouse buttons, and wheel deltas,
- * and emits action callbacks without coupling directly to game logic.
+ * Tracks held keys, pointer coordinates (pixel, normalized, polar), mouse buttons,
+ * wheel deltas, and emits clean callbacks for scene interactions.
  */
 
 import { KEY_BINDINGS } from '../config.js';
-import { cartesianToPolar } from '../physics/physics.js';
+import { canvasToNormalized, cartesianToPolar } from '../physics/physics.js';
 
 /**
  * @typedef {Object} PointerState
  * @property {number} x
  * @property {number} y
+ * @property {number} xRatio            Rose-window normalized X (radius = 1)
+ * @property {number} yRatio            Rose-window normalized Y (radius = 1)
+ * @property {number} prevXRatio
+ * @property {number} prevYRatio
  * @property {boolean} inside
- * @property {number} normalizedX     Range -1..1 relative to canvas center
- * @property {number} normalizedY     Range -1..1 relative to canvas center
+ * @property {number} normalizedX       Range -1..1 relative to canvas center
+ * @property {number} normalizedY       Range -1..1 relative to canvas center
  * @property {number} radiusNormalized
  * @property {number} angleDegrees
  * @property {boolean} primaryDown
@@ -31,17 +35,28 @@ import { cartesianToPolar } from '../physics/physics.js';
 export class InputManager {
   /**
    * @param {HTMLCanvasElement} target
-   * @param {{ onAction?: (action: string) => void, getBounds?: () => import('../physics/physics.js').RoseBounds }} [options]
+   * @param {{
+   *   onAction?: (action: string) => void,
+   *   onPointerDown?: (pointer: PointerState) => void,
+   *   onPointerMove?: (pointer: PointerState) => void,
+   *   onPointerUp?: (pointer: PointerState) => void,
+   *   onWheel?: (deltaY: number, pointer: PointerState) => void,
+   *   getBounds?: () => import('../physics/physics.js').RoseBounds,
+   * }} [options]
    */
   constructor(target, options = {}) {
     this.target = target;
     this.onAction = options.onAction ?? (() => {});
+    this.onPointerDownCallback = options.onPointerDown ?? (() => {});
+    this.onPointerMoveCallback = options.onPointerMove ?? (() => {});
+    this.onPointerUpCallback = options.onPointerUp ?? (() => {});
+    this.onWheelCallback = options.onWheel ?? (() => {});
     this.getBounds = options.getBounds ?? (() => ({
       width: target.clientWidth || 1,
       height: target.clientHeight || 1,
       centerX: (target.clientWidth || 1) * 0.5,
       centerY: (target.clientHeight || 1) * 0.5,
-      radius: Math.min(target.clientWidth || 1, target.clientHeight || 1) * 0.415,
+      radius: Math.min(target.clientWidth || 1, target.clientHeight || 1) * 0.425,
     }));
 
     /** @type {Set<string>} */
@@ -51,6 +66,10 @@ export class InputManager {
     this.pointer = {
       x: 0,
       y: 0,
+      xRatio: 0,
+      yRatio: 0,
+      prevXRatio: 0,
+      prevYRatio: 0,
       inside: false,
       normalizedX: 0,
       normalizedY: 0,
@@ -68,7 +87,6 @@ export class InputManager {
     this.handlePointerUp = this.onPointerUp.bind(this);
     this.handlePointerLeave = this.onPointerLeave.bind(this);
     this.handleWheel = this.onWheel.bind(this);
-    this.handleContextMenu = this.onContextMenu.bind(this);
     this.handleKeyDown = this.onKeyDown.bind(this);
     this.handleKeyUp = this.onKeyUp.bind(this);
     this.handleBlur = this.onWindowBlur.bind(this);
@@ -82,7 +100,6 @@ export class InputManager {
     window.addEventListener('pointerup', this.handlePointerUp);
     this.target.addEventListener('pointerleave', this.handlePointerLeave);
     this.target.addEventListener('wheel', this.handleWheel, { passive: true });
-    this.target.addEventListener('contextmenu', this.handleContextMenu);
 
     window.addEventListener('keydown', this.handleKeyDown);
     window.addEventListener('keyup', this.handleKeyUp);
@@ -98,10 +115,15 @@ export class InputManager {
     const x = event.clientX - rect.left;
     const y = event.clientY - rect.top;
     const bounds = this.getBounds();
+    const norm = canvasToNormalized(x, y, bounds);
     const polar = cartesianToPolar(x, y, bounds);
 
+    this.pointer.prevXRatio = this.pointer.xRatio;
+    this.pointer.prevYRatio = this.pointer.yRatio;
     this.pointer.x = x;
     this.pointer.y = y;
+    this.pointer.xRatio = norm.xRatio;
+    this.pointer.yRatio = norm.yRatio;
     this.pointer.inside = x >= 0 && y >= 0 && x <= rect.width && y <= rect.height;
     this.pointer.normalizedX = rect.width > 0 ? (x / rect.width) * 2 - 1 : 0;
     this.pointer.normalizedY = rect.height > 0 ? (y / rect.height) * 2 - 1 : 0;
@@ -113,15 +135,19 @@ export class InputManager {
   onPointerMove(event) {
     this.updatePointerPosition(event);
     this.pointer.buttonsMask = event.buttons;
+    this.onPointerMoveCallback(this.pointer);
   }
 
   /** @param {PointerEvent} event */
   onPointerDown(event) {
-    this.target.focus({ preventScroll: true });
+    this.target.focus?.({ preventScroll: true });
     this.updatePointerPosition(event);
+    this.pointer.prevXRatio = this.pointer.xRatio;
+    this.pointer.prevYRatio = this.pointer.yRatio;
     this.pointer.buttonsMask = event.buttons;
-    this.pointer.primaryDown = (event.buttons & 1) === 1;
-    this.pointer.secondaryDown = (event.buttons & 2) === 2;
+    this.pointer.primaryDown = (event.buttons & 1) === 1 || event.button === 0;
+    this.pointer.secondaryDown = (event.buttons & 2) === 2 || event.button === 2;
+    this.onPointerDownCallback(this.pointer);
   }
 
   /** @param {PointerEvent} event */
@@ -129,32 +155,32 @@ export class InputManager {
     this.pointer.buttonsMask = event.buttons;
     this.pointer.primaryDown = (event.buttons & 1) === 1;
     this.pointer.secondaryDown = (event.buttons & 2) === 2;
+    this.onPointerUpCallback(this.pointer);
   }
 
   onPointerLeave() {
     this.pointer.inside = false;
+    this.onPointerMoveCallback(this.pointer);
   }
 
   /** @param {WheelEvent} event */
   onWheel(event) {
     this.pointer.wheelDeltaY = event.deltaY;
-  }
-
-  /** @param {MouseEvent} event */
-  onContextMenu(event) {
-    // Allow normal browser menu outside gameplay; prevent only if secondary gameplay uses it later
-    void event;
+    this.onWheelCallback(event.deltaY, this.pointer);
   }
 
   /** @param {KeyboardEvent} event */
   onKeyDown(event) {
-    // Ignore typing inside future form inputs
     const tag = event.target instanceof HTMLElement ? event.target.tagName : '';
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
 
     this.keysDown.add(event.code);
 
-    if (event.code === 'Space' || event.code.startsWith('Arrow')) {
+    if (
+      event.code === 'Space' ||
+      event.code === 'Tab' ||
+      event.code.startsWith('Arrow')
+    ) {
       event.preventDefault();
     }
 
@@ -177,6 +203,21 @@ export class InputManager {
     this.pointer.primaryDown = false;
     this.pointer.secondaryDown = false;
     this.pointer.buttonsMask = 0;
+    this.onPointerUpCallback(this.pointer);
+  }
+
+  /**
+   * Read the directional input vector from Arrow keys and WASD.
+   * @returns {{ x: number, y: number }}
+   */
+  getMoveVector() {
+    let x = 0;
+    let y = 0;
+    if (this.keysDown.has('ArrowLeft') || this.keysDown.has('KeyA')) x -= 1;
+    if (this.keysDown.has('ArrowRight') || this.keysDown.has('KeyD')) x += 1;
+    if (this.keysDown.has('ArrowUp') || this.keysDown.has('KeyW')) y -= 1;
+    if (this.keysDown.has('ArrowDown') || this.keysDown.has('KeyS')) y += 1;
+    return { x, y };
   }
 
   /**
@@ -191,6 +232,10 @@ export class InputManager {
    */
   resetPointer() {
     this.pointer.inside = false;
+    this.pointer.xRatio = 0;
+    this.pointer.yRatio = 0;
+    this.pointer.prevXRatio = 0;
+    this.pointer.prevYRatio = 0;
     this.pointer.normalizedX = 0;
     this.pointer.normalizedY = 0;
     this.pointer.radiusNormalized = 0;
@@ -224,7 +269,6 @@ export class InputManager {
     window.removeEventListener('pointerup', this.handlePointerUp);
     this.target.removeEventListener('pointerleave', this.handlePointerLeave);
     this.target.removeEventListener('wheel', this.handleWheel);
-    this.target.removeEventListener('contextmenu', this.handleContextMenu);
 
     window.removeEventListener('keydown', this.handleKeyDown);
     window.removeEventListener('keyup', this.handleKeyUp);

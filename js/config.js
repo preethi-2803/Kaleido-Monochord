@@ -1,11 +1,12 @@
 /**
  * Centralized configuration for Kaleido Monochord.
- * Keeps theme colors, rose window geometry ratios, and timing constants in one place.
+ * Keeps theme colors, rose window geometry ratios, monochord string tuning,
+ * movable shard defaults, and input bindings in one place.
  */
 
 export const APP_CONFIG = Object.freeze({
   title: 'Kaleido Monochord',
-  version: '0.1.0',
+  version: '0.2.0',
   maxDpr: 2,
   fixedDeltaSeconds: 1 / 60,
   maxFrameDeltaSeconds: 0.05,
@@ -23,7 +24,10 @@ export const THEME = Object.freeze({
   stoneHighlight: '#464a61',
   leadCame: '#090a10',
   leadSheen: '#232635',
-  brassHairline: 'rgba(222, 187, 114, 0.34)',
+  brass: '#e6c278',
+  brassDark: '#8f6c2e',
+  brassHairline: 'rgba(222, 187, 114, 0.30)',
+  symmetryAxis: 'rgba(235, 206, 142, 0.14)',
 
   glass: Object.freeze({
     sapphire: Object.freeze({ core: '#6fa4ff', mid: '#2f5fd0', deep: '#132459' }),
@@ -46,12 +50,12 @@ export const THEME = Object.freeze({
 
 /**
  * Normalized radial ratios relative to the main rose window radius (R = 1.0).
- * Modifying these updates both rendering and coordinate helpers consistently.
+ * Modifying these updates rendering, string span, and shard boundaries consistently.
  */
 export const ROSE_GEOMETRY = Object.freeze({
   petals: 12,
   outerBorderSegments: 24,
-  paddingFactor: 0.415, // Fraction of min(viewportWidth, viewportHeight) used as outer radius
+  paddingFactor: 0.425, // Fraction of min(viewportWidth, viewportHeight) used as outer radius
   outerStoneRatio: 1.06,
   outerRimRatio: 0.99,
   outerBorderOuterRatio: 0.95,
@@ -64,14 +68,65 @@ export const ROSE_GEOMETRY = Object.freeze({
   innerRosetteInnerRatio: 0.16,
   oculusOuterRatio: 0.145,
   oculusInnerRatio: 0.088,
+  chordSpanRatio: 0.835, // Half-radius where monochord strings anchor to brass bridges
+  shardBoundaryRatio: 0.80, // Max radial distance from center for movable shard centers
+});
+
+/**
+ * Six basic horizontal monochord strings tuned to classic just-intonation ratios.
+ * yRatio is normalized relative to the rose window radius (-1 top .. +1 bottom).
+ */
+export const MONOCHORD_STRINGS = Object.freeze([
+  Object.freeze({ id: 'str-1', key: '1', label: '2:1', ratio: 2.0, yRatio: -0.50, colorKey: 'teal', visualHz: 11.5 }),
+  Object.freeze({ id: 'str-2', key: '2', label: '3:2', ratio: 1.5, yRatio: -0.30, colorKey: 'sapphire', visualHz: 9.8 }),
+  Object.freeze({ id: 'str-3', key: '3', label: '4:3', ratio: 4 / 3, yRatio: -0.10, colorKey: 'amethyst', visualHz: 8.6 }),
+  Object.freeze({ id: 'str-4', key: '4', label: '5:4', ratio: 1.25, yRatio: 0.10, colorKey: 'emerald', visualHz: 7.7 }),
+  Object.freeze({ id: 'str-5', key: '5', label: '9:8', ratio: 9 / 8, yRatio: 0.30, colorKey: 'amber', visualHz: 6.8 }),
+  Object.freeze({ id: 'str-6', key: '6', label: '1:1', ratio: 1.0, yRatio: 0.50, colorKey: 'ruby', visualHz: 6.0 }),
+]);
+
+/**
+ * Available kaleidoscopic rotational symmetry orders for the shard reflections.
+ */
+export const SYMMETRY_ORDERS = Object.freeze([4, 6, 8, 12]);
+export const DEFAULT_SYMMETRY_ORDER = 6;
+
+/**
+ * Initial movable symmetry shards positioned in clean geometric balance.
+ * Coordinates (xRatio, yRatio) are normalized relative to rose window radius R.
+ */
+export const INITIAL_SHARDS = Object.freeze([
+  Object.freeze({ id: 'shard-1', name: 'Amber Prism', xRatio: 0.0, yRatio: -0.60, sizeRatio: 0.072, rotation: 0, colorKey: 'amber' }),
+  Object.freeze({ id: 'shard-2', name: 'Sapphire Kite', xRatio: 0.34, yRatio: -0.20, sizeRatio: 0.062, rotation: Math.PI / 6, colorKey: 'sapphire' }),
+  Object.freeze({ id: 'shard-3', name: 'Ruby Diamond', xRatio: -0.28, yRatio: 0.24, sizeRatio: 0.060, rotation: -Math.PI / 4, colorKey: 'ruby' }),
+]);
+
+/**
+ * Keyboard movement & interaction tuning constants.
+ */
+export const INTERACTION_CONFIG = Object.freeze({
+  shardKeyboardSpeed: 0.68, // Normalized radii per second
+  shardRotationWheelStep: Math.PI / 18, // 10 deg per mouse wheel notch
+  stringHitThresholdRatio: 0.048, // Normalized hit distance for hovering/clicking a string
+  stringMaxAmplitudeRatio: 0.055, // Peak visual wave displacement relative to R
+  stringDamping: 2.6, // Exponential decay factor for vibration
 });
 
 /**
  * Default shortcut bindings mapped to descriptive actions.
- * Gameplay actions can be added here when gameplay development begins.
  */
 export const KEY_BINDINGS = Object.freeze({
   toggleInfo: Object.freeze(['KeyH', 'KeyI']),
   toggleLight: Object.freeze(['KeyL']),
+  cycleSymmetry: Object.freeze(['KeyM']),
+  cycleShardNext: Object.freeze(['KeyE', 'Tab']),
+  cycleShardPrev: Object.freeze(['KeyQ']),
+  pluckActive: Object.freeze(['Space']),
   resetView: Object.freeze(['KeyR']),
+  pluck1: Object.freeze(['Digit1']),
+  pluck2: Object.freeze(['Digit2']),
+  pluck3: Object.freeze(['Digit3']),
+  pluck4: Object.freeze(['Digit4']),
+  pluck5: Object.freeze(['Digit5']),
+  pluck6: Object.freeze(['Digit6']),
 });

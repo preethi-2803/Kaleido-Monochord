@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <meta name="description" content="Kaleido Monochord — Stained glass rose window HTML5 canvas architecture.">
+  <meta name="description" content="Kaleido Monochord — Interactive stained glass rose window, monochord strings, and kaleidoscopic symmetry shards.">
   <meta name="theme-color" content="#090a10">
   <title>Kaleido Monochord</title>
   <link rel="stylesheet" href="./css/styles.css">
@@ -15,7 +15,7 @@
       id="game-canvas"
       class="game-canvas"
       tabindex="0"
-      aria-label="Kaleido Monochord stained glass rose window canvas"
+      aria-label="Kaleido Monochord interactive stained glass rose window scene"
     ></canvas>
 
     <!-- Non-blocking UI overlay managed by js/ui/ui.js -->
@@ -23,10 +23,26 @@
       <header class="hud-header">
         <div class="title-plate">
           <h1 class="game-title">Kaleido Monochord</h1>
-          <p class="game-subtitle">Rose Window Scene &middot; Architecture Ready</p>
+          <p class="game-subtitle">Rose Window &middot; Monochord &amp; Symmetry Shards</p>
         </div>
 
-        <div class="hud-actions" role="toolbar" aria-label="Scene display controls">
+        <div class="hud-actions" role="toolbar" aria-label="Scene controls">
+          <button
+            id="btn-symmetry"
+            class="hud-btn"
+            type="button"
+            title="Cycle mirror symmetry order (M)"
+          >
+            Sym 6&times;
+          </button>
+          <button
+            id="btn-reset"
+            class="hud-btn"
+            type="button"
+            title="Reset strings and shards (R)"
+          >
+            Reset
+          </button>
           <button
             id="btn-shimmer"
             class="hud-btn"
@@ -42,7 +58,7 @@
             type="button"
             aria-expanded="false"
             aria-controls="hud-info-panel"
-            title="Toggle architecture overlay (H)"
+            title="Toggle scene details overlay (H)"
           >
             Info
           </button>
@@ -53,13 +69,19 @@
         id="hud-info-panel"
         class="hud-info-panel"
         hidden
-        aria-label="Architecture status and input readiness"
+        aria-label="Scene status and controls"
       >
         <div class="info-section">
           <h2 class="info-heading">Scene Status</h2>
           <dl class="info-grid">
             <dt>Mode</dt>
-            <dd id="info-mode">Standby</dd>
+            <dd id="info-mode">Active</dd>
+            <dt>Symmetry</dt>
+            <dd id="info-symmetry">6-fold</dd>
+            <dt>Shard</dt>
+            <dd id="info-shard">Amber Prism</dd>
+            <dt>Strings</dt>
+            <dd id="info-strings">0 / 6 active</dd>
             <dt>Viewport</dt>
             <dd id="info-viewport">&mdash;</dd>
             <dt>Scale (DPR)</dt>
@@ -76,19 +98,21 @@
             <dd id="info-pointer">Outside</dd>
             <dt>Polar (r, &theta;)</dt>
             <dd id="info-polar">&mdash;</dd>
-            <dt>Buttons</dt>
-            <dd id="info-buttons">None</dd>
             <dt>Keys</dt>
             <dd id="info-keys">None</dd>
           </dl>
         </div>
 
         <div class="info-section">
-          <h2 class="info-heading">Shortcuts</h2>
+          <h2 class="info-heading">Controls</h2>
           <p class="info-note">
-            <kbd>L</kbd> Toggle light &nbsp;&middot;&nbsp;
-            <kbd>H</kbd> Toggle info &nbsp;&middot;&nbsp;
-            <kbd>R</kbd> Reset view
+            <strong>Drag</strong> shards or pluck/swipe strings &middot;
+            <strong>Wheel</strong> rotates shard<br>
+            <kbd>WASD</kbd> / <kbd>Arrows</kbd> Move shard &middot;
+            <kbd>Tab</kbd>/<kbd>Q</kbd>/<kbd>E</kbd> Select<br>
+            <kbd>1</kbd>&ndash;<kbd>6</kbd> or <kbd>Space</kbd> Pluck &middot;
+            <kbd>M</kbd> Symmetry &middot;
+            <kbd>R</kbd> Reset
           </p>
         </div>
       </aside>
@@ -96,9 +120,9 @@
       <footer class="hud-footer">
         <span id="status-pill" class="status-pill">
           <span class="status-dot" aria-hidden="true"></span>
-          <span id="status-text">Standby &middot; No gameplay active</span>
+          <span id="status-text">Amber Prism &middot; 6&times; symmetry</span>
         </span>
-        <span class="hint-pill">Move pointer &middot; Press <kbd>H</kbd> for details</span>
+        <span class="hint-pill">Drag shards &middot; Pluck strings &middot; <kbd>1</kbd>&ndash;<kbd>6</kbd> / <kbd>WASD</kbd> / <kbd>M</kbd></span>
       </footer>
     </div>
 

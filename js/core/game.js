@@ -1,17 +1,16 @@
 /**
- * Core game / scene controller module.
- * Coordinates state mode, lifecycle hooks, and subsystem orchestration
- * (physics, input, assets, renderer, UI).
- *
- * Gameplay logic is intentionally excluded from this initial architecture pass.
+ * Core game / scene controller module for Kaleido Monochord.
+ * Coordinates state, lifecycle hooks, keyboard/mouse interactions, and rendering
+ * across the stained glass rose window, monochord strings, and symmetry shards.
  */
 
-import { APP_CONFIG } from '../config.js';
+import { APP_CONFIG, INTERACTION_CONFIG } from '../config.js';
 import { AssetManager } from '../assets/assets.js';
-import { PhysicsWorld } from '../physics/physics.js';
+import { PhysicsWorld, clamp, getChordHalfSpan } from '../physics/physics.js';
 import { InputManager } from '../input/input.js';
 import { UIManager } from '../ui/ui.js';
 import { RoseWindowRenderer } from '../render/roseWindow.js';
+import { SceneRenderer } from '../render/sceneRenderer.js';
 
 /**
  * Valid high-level application modes.
@@ -19,7 +18,7 @@ import { RoseWindowRenderer } from '../render/roseWindow.js';
  */
 export const GAME_MODES = Object.freeze({
   BOOTING: 'Booting',
-  STANDBY: 'Standby',
+  ACTIVE: 'Active',
 });
 
 export class KaleidoGame {
@@ -46,6 +45,13 @@ export class KaleidoGame {
     this.lastTimestamp = 0;
     this.fpsSmoothed = 0;
 
+    // Interactive pointer state
+    this.draggedShardIndex = -1;
+    this.dragOffsetX = 0;
+    this.dragOffsetY = 0;
+    /** @type {string | null} */
+    this.draggedStringId = null;
+
     this.reducedMotionMedia =
       typeof window !== 'undefined' && typeof window.matchMedia === 'function'
         ? window.matchMedia('(prefers-reduced-motion: reduce)')
@@ -55,14 +61,21 @@ export class KaleidoGame {
     // Core subsystems
     this.assets = new AssetManager();
     this.physics = new PhysicsWorld();
-    this.renderer = new RoseWindowRenderer(this.assets);
+    this.roseRenderer = new RoseWindowRenderer(this.assets);
+    this.sceneRenderer = new SceneRenderer();
     this.input = new InputManager(this.canvas, {
       onAction: (action) => this.handleAction(action),
+      onPointerDown: (pointer) => this.handlePointerDown(pointer),
+      onPointerMove: (pointer) => this.handlePointerMove(pointer),
+      onPointerUp: () => this.handlePointerUp(),
+      onWheel: (deltaY) => this.handleWheel(deltaY),
       getBounds: () => this.physics.bounds,
     });
     this.ui = new UIManager({
       onToggleLight: () => this.toggleLight(),
       onToggleInfo: () => this.toggleInfo(),
+      onCycleSymmetry: () => this.cycleSymmetry(),
+      onReset: () => this.resetScene(),
     });
 
     this.handleMotionChange = (event) => {
@@ -72,21 +85,19 @@ export class KaleidoGame {
   }
 
   /**
-   * Load assets, initialize scene bounds, and transition into Standby mode.
+   * Load assets, initialize scene bounds, and enter Active mode.
    * @returns {Promise<void>}
    */
   async init() {
     await this.assets.load();
     this.resize();
-    this.mode = GAME_MODES.STANDBY;
-    this.ui.setLightEnabled(this.lightEnabled);
-    this.ui.setInfoOpen(this.infoOpen);
-    this.ui.setStatus('Standby · No gameplay active');
+    this.mode = GAME_MODES.ACTIVE;
+    this.syncUiLabels();
     this.startLoop();
   }
 
   /**
-   * Resize the backing canvas buffer cleanly for responsive layout & DPR crispness.
+   * Resize backing canvas buffer cleanly for responsive layout & DPR crispness.
    */
   resize() {
     const rect = this.canvas.getBoundingClientRect();
@@ -103,11 +114,11 @@ export class KaleidoGame {
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
     const bounds = this.physics.setViewport(width, height);
-    this.renderer.bake(bounds, dpr);
+    this.roseRenderer.bake(bounds, dpr);
   }
 
   /**
-   * Handle named input actions emitted by InputManager.
+   * Handle named keyboard actions emitted by InputManager.
    * @param {string} action
    */
   handleAction(action) {
@@ -118,17 +129,194 @@ export class KaleidoGame {
       case 'toggleLight':
         this.toggleLight();
         break;
-      case 'resetView':
-        this.resetView();
+      case 'cycleSymmetry':
+        this.cycleSymmetry();
         break;
+      case 'cycleShardNext':
+        this.physics.cycleSelectedShard(1);
+        this.syncUiLabels();
+        break;
+      case 'cycleShardPrev':
+        this.physics.cycleSelectedShard(-1);
+        this.syncUiLabels();
+        break;
+      case 'pluckActive':
+        this.physics.pluckNearestToSelectedShard();
+        break;
+      case 'resetView':
+        this.resetScene();
+        break;
+      case 'pluck1':
+      case 'pluck2':
+      case 'pluck3':
+      case 'pluck4':
+      case 'pluck5':
+      case 'pluck6': {
+        const index = Number(action.slice(-1)) - 1;
+        this.physics.pluckString(index, 0.92, 0);
+        break;
+      }
       default:
         break;
     }
   }
 
+  /**
+   * Pointer down: grab a symmetry shard if hit, otherwise grab/pluck a monochord string.
+   * @param {import('../input/input.js').PointerState} pointer
+   */
+  handlePointerDown(pointer) {
+    if (!pointer.primaryDown) return;
+
+    const shardIdx = this.physics.hitTestShard(pointer.xRatio, pointer.yRatio);
+    if (shardIdx !== -1) {
+      this.draggedShardIndex = shardIdx;
+      this.physics.selectedShardIndex = shardIdx;
+      const shard = this.physics.shards[shardIdx];
+      shard.dragging = true;
+      this.dragOffsetX = shard.xRatio - pointer.xRatio;
+      this.dragOffsetY = shard.yRatio - pointer.yRatio;
+      this.updateCursor(pointer);
+      this.syncUiLabels();
+      return;
+    }
+
+    const hitString = this.physics.hitTestString(pointer.xRatio, pointer.yRatio);
+    if (hitString) {
+      this.draggedStringId = hitString.id;
+      const { xHalfRatio } = getChordHalfSpan(hitString.yRatio);
+      const normX = xHalfRatio > 0 ? pointer.xRatio / xHalfRatio : 0;
+      this.physics.pluckString(hitString.id, 0.85, normX);
+      hitString.dragOffsetY = clamp(
+        pointer.yRatio - hitString.yRatio,
+        -INTERACTION_CONFIG.stringMaxAmplitudeRatio,
+        INTERACTION_CONFIG.stringMaxAmplitudeRatio
+      );
+      this.updateCursor(pointer);
+    }
+  }
+
+  /**
+   * Pointer move: drag active shard, bow active string, or strum across strings.
+   * @param {import('../input/input.js').PointerState} pointer
+   */
+  handlePointerMove(pointer) {
+    if (this.draggedShardIndex !== -1) {
+      this.physics.moveShardTo(
+        this.draggedShardIndex,
+        pointer.xRatio + this.dragOffsetX,
+        pointer.yRatio + this.dragOffsetY,
+        { pluckOnCross: true }
+      );
+      this.updateCursor(pointer);
+      return;
+    }
+
+    if (this.draggedStringId) {
+      const str = this.physics.strings.find((s) => s.id === this.draggedStringId);
+      if (str) {
+        const delta = pointer.yRatio - str.yRatio;
+        const maxPull = INTERACTION_CONFIG.stringMaxAmplitudeRatio * 1.15;
+        if (Math.abs(delta) > maxPull * 1.45) {
+          // Release cleanly like a plucked string once pulled past snap threshold
+          const { xHalfRatio } = getChordHalfSpan(str.yRatio);
+          const normX = xHalfRatio > 0 ? pointer.xRatio / xHalfRatio : 0;
+          this.physics.pluckString(str.id, 1.0, normX);
+          this.draggedStringId = null;
+        } else {
+          str.dragOffsetY = clamp(delta, -maxPull, maxPull);
+        }
+      }
+      this.updateCursor(pointer);
+      return;
+    }
+
+    // Gentle strum when dragging mouse across strings outside a shard
+    if (pointer.primaryDown && pointer.inside) {
+      for (const str of this.physics.strings) {
+        const crossedUp = pointer.prevYRatio > str.yRatio && pointer.yRatio <= str.yRatio;
+        const crossedDown = pointer.prevYRatio < str.yRatio && pointer.yRatio >= str.yRatio;
+        if (crossedUp || crossedDown) {
+          const { xHalfRatio } = getChordHalfSpan(str.yRatio);
+          if (Math.abs(pointer.xRatio) <= xHalfRatio) {
+            const normX = xHalfRatio > 0 ? pointer.xRatio / xHalfRatio : 0;
+            this.physics.pluckString(str.id, 0.85, normX);
+          }
+        }
+      }
+    }
+
+    this.physics.updateHover(pointer.xRatio, pointer.yRatio, pointer.inside);
+    this.updateCursor(pointer);
+  }
+
+  /**
+   * Pointer up: drop any dragged shard or release any bowed monochord string.
+   */
+  handlePointerUp() {
+    if (this.draggedShardIndex !== -1) {
+      const shard = this.physics.shards[this.draggedShardIndex];
+      if (shard) shard.dragging = false;
+      this.draggedShardIndex = -1;
+    }
+
+    if (this.draggedStringId) {
+      const str = this.physics.strings.find((s) => s.id === this.draggedStringId);
+      if (str && Math.abs(str.dragOffsetY) > 0.002) {
+        const strength = clamp(
+          Math.abs(str.dragOffsetY) / INTERACTION_CONFIG.stringMaxAmplitudeRatio,
+          0.35,
+          1.15
+        );
+        this.physics.pluckString(str.id, strength, str.pluckPointX);
+      } else if (str) {
+        str.dragOffsetY = 0;
+      }
+      this.draggedStringId = null;
+    }
+
+    this.updateCursor(this.input.pointer);
+  }
+
+  /**
+   * Mouse wheel rotates the selected symmetry shard slightly.
+   * @param {number} deltaY
+   */
+  handleWheel(deltaY) {
+    if (deltaY === 0) return;
+    const dir = deltaY > 0 ? 1 : -1;
+    this.physics.rotateSelectedShard(dir * INTERACTION_CONFIG.shardRotationWheelStep);
+  }
+
+  /**
+   * Update cursor hint to communicate shard grabbing and string plucking.
+   * @param {import('../input/input.js').PointerState} pointer
+   */
+  updateCursor(pointer) {
+    if (this.draggedShardIndex !== -1) {
+      this.canvas.style.cursor = 'grabbing';
+      return;
+    }
+    if (this.draggedStringId) {
+      this.canvas.style.cursor = 'ns-resize';
+      return;
+    }
+    if (pointer.inside) {
+      if (this.physics.shards.some((s) => s.hovered)) {
+        this.canvas.style.cursor = 'grab';
+        return;
+      }
+      if (this.physics.strings.some((s) => s.hovered)) {
+        this.canvas.style.cursor = 'pointer';
+        return;
+      }
+    }
+    this.canvas.style.cursor = 'crosshair';
+  }
+
   toggleLight() {
     this.lightEnabled = !this.lightEnabled;
-    this.ui.setLightEnabled(this.lightEnabled);
+    this.syncUiLabels();
   }
 
   toggleInfo() {
@@ -136,10 +324,27 @@ export class KaleidoGame {
     this.ui.setInfoOpen(this.infoOpen);
   }
 
-  resetView() {
+  cycleSymmetry() {
+    this.physics.cycleSymmetryOrder();
+    this.syncUiLabels();
+  }
+
+  resetScene() {
+    this.draggedShardIndex = -1;
+    this.draggedStringId = null;
     this.input.resetPointer();
     this.physics.reset();
-    this.renderer.bake(this.physics.bounds, this.dpr);
+    this.roseRenderer.bake(this.physics.bounds, this.dpr);
+    this.syncUiLabels();
+  }
+
+  syncUiLabels() {
+    const selected = this.physics.getSelectedShard();
+    this.ui.setLightEnabled(this.lightEnabled);
+    this.ui.setInfoOpen(this.infoOpen);
+    this.ui.setSymmetryOrder(this.physics.symmetryOrder);
+    const shardName = selected ? selected.name : 'None';
+    this.ui.setStatus(`${shardName} · ${this.physics.symmetryOrder}× symmetry`);
   }
 
   startLoop() {
@@ -171,33 +376,52 @@ export class KaleidoGame {
   }
 
   /**
-   * Per-frame logic update (advances world clock & refreshes diagnostics UI).
+   * Per-frame logic update: applies continuous keyboard movement, steps physics, refreshes HUD.
    * @param {number} dtSeconds
    * @param {number} timestampMs
    */
   update(dtSeconds, timestampMs) {
-    this.physics.step(dtSeconds);
+    const clampedDt = clamp(dtSeconds, 0, APP_CONFIG.maxFrameDeltaSeconds);
+
+    // Apply smooth continuous Arrow/A/D keyboard movement to selected symmetry shard
+    if (this.draggedShardIndex === -1) {
+      const move = this.input.getMoveVector();
+      if (move.x !== 0 || move.y !== 0) {
+        this.physics.nudgeSelectedShard(move.x, move.y, clampedDt);
+      }
+    }
+
+    this.physics.step(clampedDt);
+
+    const selected = this.physics.getSelectedShard();
     this.ui.update(timestampMs, {
       mode: this.mode,
       width: this.width,
       height: this.height,
       dpr: this.dpr,
       fps: this.fpsSmoothed,
+      symmetryOrder: this.physics.symmetryOrder,
+      selectedShard: selected ? selected.name : 'None',
+      activeStrings: this.physics.getActiveStringCount(),
+      totalStrings: this.physics.strings.length,
       input: this.input.getSnapshot(),
     });
   }
 
   /**
-   * Draw the stained glass rose window scene.
+   * Render stained glass background first, then foreground monochord strings & shards.
    */
   render() {
     this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    this.renderer.render(this.ctx, this.physics.bounds, {
+    this.roseRenderer.render(this.ctx, this.physics.bounds, {
       timeSeconds: this.physics.elapsed,
       dpr: this.dpr,
       lightEnabled: this.lightEnabled,
       reducedMotion: this.reducedMotion,
       pointer: this.input.pointer,
+    });
+    this.sceneRenderer.render(this.ctx, this.physics, {
+      reducedMotion: this.reducedMotion,
     });
   }
 
@@ -214,7 +438,7 @@ export class KaleidoGame {
     this.reducedMotionMedia?.removeEventListener?.('change', this.handleMotionChange);
     this.input.destroy();
     this.ui.destroy();
-    this.renderer.destroy();
+    this.roseRenderer.destroy();
     this.assets.destroy();
   }
 }
