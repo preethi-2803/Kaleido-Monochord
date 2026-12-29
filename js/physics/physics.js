@@ -651,6 +651,8 @@ export class PhysicsWorld {
 
     /** Autonomous moving shard hazard/drifter (enabled on Level 3: Reversing Tides) */
     this.movingShard = null;
+    /** Number of player-shard hits taken from the moving drifter on the current level */
+    this.hazardHitCount = 0;
 
     this.initTideParticles();
     this.updateTideState(0);
@@ -669,6 +671,7 @@ export class PhysicsWorld {
    * } | null} cfg
    */
   setMovingShardConfig(cfg) {
+    this.hazardHitCount = 0;
     if (!cfg || !cfg.enabled) {
       this.movingShard = null;
       return;
@@ -790,6 +793,7 @@ export class PhysicsWorld {
 
         ms.flash = 1.0;
         ms.cooldown = 0.28;
+        this.hazardHitCount += 1;
 
         this.recordCollision({
           kind: 'boundary',
@@ -970,6 +974,7 @@ export class PhysicsWorld {
     this.boundaryGlow = 0;
     this.lastCollisionLabel = 'None';
     this.lastCollisionTimestamp = -10;
+    this.hazardHitCount = 0;
 
     // Evaluate initial shard divider placement & axis validity cleanly
     this.updateStringDivisions();

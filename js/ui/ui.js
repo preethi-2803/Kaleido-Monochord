@@ -68,9 +68,35 @@ export class UIManager {
       puzzleBadge: document.getElementById('puzzle-badge'),
       puzzleName: document.getElementById('puzzle-name'),
       puzzleTimer: document.getElementById('puzzle-timer'),
+      puzzleIntegrity: document.getElementById('puzzle-integrity'),
       puzzleProgressFill: document.getElementById('puzzle-progress-fill'),
       puzzleProgressText: document.getElementById('puzzle-progress-text'),
       puzzleScore: document.getElementById('puzzle-score'),
+
+      // Victory overlay screen
+      victoryOverlay: document.getElementById('victory-overlay'),
+      victoryBadge: document.getElementById('victory-badge'),
+      victoryTitle: document.getElementById('victory-title'),
+      victorySubtitle: document.getElementById('victory-subtitle'),
+      victoryTime: document.getElementById('victory-time'),
+      victoryAccuracy: document.getElementById('victory-accuracy'),
+      victoryScore: document.getElementById('victory-score'),
+      victoryBest: document.getElementById('victory-best'),
+      btnVictoryNext: document.getElementById('btn-victory-next'),
+      btnVictoryRetry: document.getElementById('btn-victory-retry'),
+      btnVictoryLevels: document.getElementById('btn-victory-levels'),
+
+      // Failure overlay screen
+      failureOverlay: document.getElementById('failure-overlay'),
+      failureBadge: document.getElementById('failure-badge'),
+      failureTitle: document.getElementById('failure-title'),
+      failureSubtitle: document.getElementById('failure-subtitle'),
+      failureReason: document.getElementById('failure-reason'),
+      failureProgress: document.getElementById('failure-progress'),
+      failureLocked: document.getElementById('failure-locked'),
+      failureScore: document.getElementById('failure-score'),
+      btnFailureRetry: document.getElementById('btn-failure-retry'),
+      btnFailureLevels: document.getElementById('btn-failure-levels'),
 
       // Bottom target ratio chips & guided hint pill
       targetChips: document.getElementById('target-chips'),
@@ -136,6 +162,10 @@ export class UIManager {
     this.lastGuideText = '';
     /** @type {string} */
     this.lastLevelSelectSig = '';
+    /** @type {string} */
+    this.lastOutcomeSig = '';
+    /** @type {string} */
+    this.lastIntegritySig = '';
 
     this.handleNextClick = () => this.onNextPuzzle();
     this.handleOpenLevelsClick = () => this.onOpenLevels();
@@ -150,6 +180,11 @@ export class UIManager {
     this.handleInfoClick = () => this.onToggleInfo();
 
     this.elements.btnNext?.addEventListener('click', this.handleNextClick);
+    this.elements.btnVictoryNext?.addEventListener('click', this.handleNextClick);
+    this.elements.btnVictoryRetry?.addEventListener('click', this.handleResetClick);
+    this.elements.btnVictoryLevels?.addEventListener('click', this.handleOpenLevelsClick);
+    this.elements.btnFailureRetry?.addEventListener('click', this.handleResetClick);
+    this.elements.btnFailureLevels?.addEventListener('click', this.handleOpenLevelsClick);
     this.elements.btnLevels?.addEventListener('click', this.handleOpenLevelsClick);
     this.elements.btnLevelsClose?.addEventListener('click', this.handleCloseLevelsClick);
     this.elements.btnLevelsContinue?.addEventListener('click', this.handleCloseLevelsClick);
@@ -164,6 +199,98 @@ export class UIManager {
     this.elements.btnResume?.addEventListener('click', this.handlePauseClick);
     this.elements.btnPauseRestart?.addEventListener('click', this.handleResetClick);
     this.elements.btnPauseRestartAll?.addEventListener('click', this.handleRestartAllClick);
+  }
+
+  /**
+   * Update harmony integrity pips in the top mission strip on levels with a moving hazard.
+   * @param {number} hits
+   * @param {number | null} maxHits
+   */
+  setIntegrity(hits, maxHits) {
+    if (!this.elements.puzzleIntegrity) return;
+    if (maxHits === null || maxHits <= 0) {
+      if (this.lastIntegritySig !== 'hidden') {
+        this.lastIntegritySig = 'hidden';
+        this.elements.puzzleIntegrity.hidden = true;
+      }
+      return;
+    }
+
+    const remaining = Math.max(0, maxHits - hits);
+    const sig = `${remaining}/${maxHits}`;
+    if (sig === this.lastIntegritySig) return;
+    this.lastIntegritySig = sig;
+
+    this.elements.puzzleIntegrity.hidden = false;
+    this.elements.puzzleIntegrity.textContent = `${'◆'.repeat(remaining)}${'◇'.repeat(maxHits - remaining)}`;
+    this.elements.puzzleIntegrity.title = `Harmony integrity: ${remaining} of ${maxHits} remaining`;
+  }
+
+  /**
+   * Control dedicated Victory and Failure overlay screens cleanly.
+   * @param {'none' | 'victory' | 'grand_victory' | 'timeout' | 'shattered'} outcome
+   * @param {{
+   *   levelLabel: string,
+   *   timerSeconds: number,
+   *   accuracyPct: number,
+   *   score: number,
+   *   bestScore: number,
+   *   progressPct: number,
+   *   lockedText: string,
+   * }} summary
+   */
+  setOutcomeScreen(outcome, summary) {
+    const timerStr = formatTimer(summary.timerSeconds);
+    const sig = `${outcome}:${summary.levelLabel}:${timerStr}:${summary.score}:${summary.bestScore}:${summary.progressPct}:${summary.lockedText}`;
+    if (sig === this.lastOutcomeSig) return;
+    this.lastOutcomeSig = sig;
+
+    const showVictory = outcome === 'victory' || outcome === 'grand_victory';
+    const showFailure = outcome === 'timeout' || outcome === 'shattered';
+
+    if (this.elements.victoryOverlay) {
+      this.elements.victoryOverlay.hidden = !showVictory;
+    }
+    if (this.elements.failureOverlay) {
+      this.elements.failureOverlay.hidden = !showFailure;
+    }
+
+    if (showVictory) {
+      const isGrand = outcome === 'grand_victory';
+      if (this.elements.victoryBadge) {
+        this.elements.victoryBadge.textContent = isGrand ? 'Campaign Complete' : 'Harmony Achieved';
+      }
+      if (this.elements.victoryTitle) {
+        this.elements.victoryTitle.textContent = isGrand ? 'Grand Harmony' : 'Level Complete';
+      }
+      if (this.elements.victorySubtitle) this.elements.victorySubtitle.textContent = summary.levelLabel;
+      if (this.elements.victoryTime) this.elements.victoryTime.textContent = timerStr;
+      if (this.elements.victoryAccuracy) this.elements.victoryAccuracy.textContent = `${summary.accuracyPct}%`;
+      if (this.elements.victoryScore) this.elements.victoryScore.textContent = `${summary.score} pts`;
+      if (this.elements.victoryBest) this.elements.victoryBest.textContent = `${summary.bestScore} pts`;
+      if (this.elements.btnVictoryNext) {
+        this.elements.btnVictoryNext.textContent = isGrand ? 'Replay Campaign' : 'Next Level';
+      }
+    }
+
+    if (showFailure) {
+      const isTimeout = outcome === 'timeout';
+      if (this.elements.failureBadge) {
+        this.elements.failureBadge.textContent = isTimeout ? 'Time Expired' : 'Harmony Shattered';
+      }
+      if (this.elements.failureTitle) {
+        this.elements.failureTitle.textContent = isTimeout ? 'Time Up' : 'Puzzle Failed';
+      }
+      if (this.elements.failureSubtitle) this.elements.failureSubtitle.textContent = summary.levelLabel;
+      if (this.elements.failureReason) {
+        this.elements.failureReason.textContent = isTimeout
+          ? 'Countdown reached 00:00'
+          : 'Too many moving shard impacts';
+      }
+      if (this.elements.failureProgress) this.elements.failureProgress.textContent = `${summary.progressPct}%`;
+      if (this.elements.failureLocked) this.elements.failureLocked.textContent = summary.lockedText;
+      if (this.elements.failureScore) this.elements.failureScore.textContent = `${summary.score} pts`;
+    }
   }
 
   /**
@@ -562,6 +689,11 @@ export class UIManager {
 
   destroy() {
     this.elements.btnNext?.removeEventListener('click', this.handleNextClick);
+    this.elements.btnVictoryNext?.removeEventListener('click', this.handleNextClick);
+    this.elements.btnVictoryRetry?.removeEventListener('click', this.handleResetClick);
+    this.elements.btnVictoryLevels?.removeEventListener('click', this.handleOpenLevelsClick);
+    this.elements.btnFailureRetry?.removeEventListener('click', this.handleResetClick);
+    this.elements.btnFailureLevels?.removeEventListener('click', this.handleOpenLevelsClick);
     this.elements.btnLevels?.removeEventListener('click', this.handleOpenLevelsClick);
     this.elements.btnLevelsClose?.removeEventListener('click', this.handleCloseLevelsClick);
     this.elements.btnLevelsContinue?.removeEventListener('click', this.handleCloseLevelsClick);

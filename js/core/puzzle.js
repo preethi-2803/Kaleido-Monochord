@@ -75,6 +75,7 @@ export const PUZZLE_LEVELS = Object.freeze([
     tideScale: 1.32,
     tidePeriodSeconds: 8.5,
     timeLimitSeconds: 60,
+    maxHazardHits: 5,
     lockTolerance: 0.015,
     holdSeconds: 0.72,
     movingShard: Object.freeze({
@@ -105,6 +106,7 @@ export const PUZZLE_LEVELS = Object.freeze([
     tideScale: 1.45,
     tidePeriodSeconds: 7.2,
     timeLimitSeconds: 50,
+    maxHazardHits: 4,
     lockTolerance: 0.013,
     holdSeconds: 0.80,
     axisDriftRate: 0.032, // Gentle creep (~1.8°/s) while misaligned; stops once aligned
@@ -138,6 +140,7 @@ export const PUZZLE_LEVELS = Object.freeze([
     tideScale: 1.5,
     tidePeriodSeconds: 6.5,
     timeLimitSeconds: 45,
+    maxHazardHits: 3,
     lockTolerance: 0.012,
     holdSeconds: 0.85,
     axisDriftRate: 0.045,
@@ -160,6 +163,32 @@ export const PUZZLE_LEVELS = Object.freeze([
     ]),
   }),
 ]);
+
+/**
+ * Evaluate the explicit win / lose outcome of the current level.
+ * Priority: victory takes precedence if solved simultaneously on final frame.
+ * @param {{
+ *   levelSolved: boolean,
+ *   allComplete: boolean,
+ *   timeLimitSeconds: number | null,
+ *   elapsedSeconds: number,
+ *   hazardHits: number,
+ *   maxHazardHits: number | null,
+ * }} ctx
+ * @returns {'playing' | 'victory' | 'grand_victory' | 'timeout' | 'shattered'}
+ */
+export function evaluateLevelOutcome(ctx) {
+  if (ctx.levelSolved) {
+    return ctx.allComplete ? 'grand_victory' : 'victory';
+  }
+  if (ctx.timeLimitSeconds !== null && ctx.elapsedSeconds >= ctx.timeLimitSeconds) {
+    return 'timeout';
+  }
+  if (ctx.maxHazardHits !== null && ctx.hazardHits >= ctx.maxHazardHits) {
+    return 'shattered';
+  }
+  return 'playing';
+}
 
 /**
  * Evaluate exact mathematical alignment of a division point p against a target ratio.
@@ -440,6 +469,14 @@ export class PuzzleEngine {
    */
   getTidePeriodSeconds() {
     return this.getCurrentLevel().tidePeriodSeconds ?? null;
+  }
+
+  /**
+   * Optional maximum moving-shard collision hits allowed before failure (null = unlimited).
+   * @returns {number | null}
+   */
+  getMaxHazardHits() {
+    return this.getCurrentLevel().maxHazardHits ?? null;
   }
 
   /**

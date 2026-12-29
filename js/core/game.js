@@ -11,7 +11,7 @@ import { InputManager } from '../input/input.js';
 import { UIManager } from '../ui/ui.js';
 import { RoseWindowRenderer } from '../render/roseWindow.js';
 import { SceneRenderer } from '../render/sceneRenderer.js';
-import { PuzzleEngine } from './puzzle.js';
+import { PuzzleEngine, evaluateLevelOutcome } from './puzzle.js';
 
 /**
  * Valid high-level application modes.
@@ -22,7 +22,8 @@ export const GAME_MODES = Object.freeze({
   ACTIVE: 'Active',
   PAUSED: 'Paused',
   LEVEL_SELECT: 'Levels',
-  TIMEOUT: 'Time Up',
+  VICTORY: 'Victory',
+  FAILURE: 'Failed',
 });
 
 export class KaleidoGame {
@@ -41,6 +42,8 @@ export class KaleidoGame {
     this.paused = false;
     this.levelSelectOpen = false;
     this.timedOut = false;
+    /** @type {'none' | 'victory' | 'grand_victory' | 'timeout' | 'shattered'} */
+    this.outcome = 'none';
     this.levelTimerSeconds = 0;
     this.lightEnabled = true;
     this.infoOpen = false;
@@ -166,7 +169,7 @@ export class KaleidoGame {
       case 'togglePause':
         if (this.levelSelectOpen) {
           this.closeLevelSelect();
-        } else if (!this.timedOut) {
+        } else if (this.outcome === 'none') {
           this.togglePause();
         }
         break;
@@ -199,7 +202,7 @@ export class KaleidoGame {
         break;
       case 'nextPuzzle':
         if (this.levelSelectOpen) break;
-        if (this.timedOut) {
+        if (this.outcome === 'timeout' || this.outcome === 'shattered') {
           this.resetScene();
         } else if (!this.paused && this.puzzle.levelSolved) {
           this.advancePuzzle();
@@ -230,7 +233,7 @@ export class KaleidoGame {
    * @param {import('../input/input.js').PointerState} pointer
    */
   isInputBlocked() {
-    return this.paused || this.timedOut || this.levelSelectOpen;
+    return this.paused || this.outcome !== 'none' || this.levelSelectOpen;
   }
 
   handlePointerDown(pointer) {
@@ -440,7 +443,11 @@ export class KaleidoGame {
 
   closeLevelSelect() {
     this.levelSelectOpen = false;
-    this.mode = this.timedOut ? GAME_MODES.TIMEOUT : GAME_MODES.ACTIVE;
+    this.mode = this.outcome === 'victory' || this.outcome === 'grand_victory'
+      ? GAME_MODES.VICTORY
+      : this.outcome === 'timeout' || this.outcome === 'shattered'
+        ? GAME_MODES.FAILURE
+        : GAME_MODES.ACTIVE;
     this.syncUiLabels();
   }
 
@@ -454,6 +461,7 @@ export class KaleidoGame {
     this.levelSelectOpen = false;
     this.paused = false;
     this.timedOut = false;
+    this.outcome = 'none';
     this.mode = GAME_MODES.ACTIVE;
     this.levelTimerSeconds = 0;
     this.draggedShardIndex = -1;
@@ -466,7 +474,7 @@ export class KaleidoGame {
   }
 
   togglePause() {
-    if (this.timedOut || this.levelSelectOpen) return;
+    if (this.outcome !== 'none' || this.levelSelectOpen) return;
     this.paused = !this.paused;
     this.mode = this.paused ? GAME_MODES.PAUSED : GAME_MODES.ACTIVE;
     if (this.paused) {
@@ -481,6 +489,7 @@ export class KaleidoGame {
     this.paused = false;
     this.levelSelectOpen = false;
     this.timedOut = false;
+    this.outcome = 'none';
     this.mode = GAME_MODES.ACTIVE;
     this.levelTimerSeconds = 0;
     this.draggedShardIndex = -1;
@@ -500,6 +509,7 @@ export class KaleidoGame {
     this.paused = false;
     this.levelSelectOpen = false;
     this.timedOut = false;
+    this.outcome = 'none';
     this.mode = GAME_MODES.ACTIVE;
     this.levelTimerSeconds = 0;
     this.draggedShardIndex = -1;
@@ -515,6 +525,7 @@ export class KaleidoGame {
     this.paused = false;
     this.levelSelectOpen = false;
     this.timedOut = false;
+    this.outcome = 'none';
     this.mode = GAME_MODES.ACTIVE;
     this.levelTimerSeconds = 0;
     this.draggedShardIndex = -1;
@@ -551,8 +562,18 @@ export class KaleidoGame {
       this.puzzle.getLevelSummaryList(),
       this.puzzle.getUnlockedCount()
     );
-    this.ui.setPaused(!this.levelSelectOpen && (this.paused || this.timedOut), {
-      mode: this.timedOut ? 'timeout' : 'pause',
+    this.ui.setIntegrity(this.physics.hazardHitCount, this.puzzle.getMaxHazardHits());
+    this.ui.setOutcomeScreen(this.levelSelectOpen ? 'none' : this.outcome, {
+      levelLabel: `Level ${this.puzzle.levelIndex + 1} · ${level.name}`,
+      timerSeconds: this.levelTimerSeconds,
+      accuracyPct: Math.round(this.puzzle.getAverageAccuracy() * 100),
+      score: this.puzzle.score,
+      bestScore: this.puzzle.bestScores[this.puzzle.levelIndex] ?? 0,
+      progressPct,
+      lockedText: `${this.puzzle.getLockedCount()} / ${this.puzzle.targets.length}`,
+    });
+    this.ui.setPaused(!this.levelSelectOpen && this.outcome === 'none' && this.paused, {
+      mode: 'pause',
       levelLabel: `${this.puzzle.levelIndex + 1}/${this.puzzle.getLevelCount()} · ${level.name}`,
       timerSeconds: this.getTimerDisplaySeconds(),
       progressPct,
@@ -622,13 +643,13 @@ export class KaleidoGame {
   update(dtSeconds, timestampMs) {
     const clampedDt = clamp(dtSeconds, 0, APP_CONFIG.maxFrameDeltaSeconds);
 
-    // When level select, paused, or timed out, freeze simulation & timer
-    if (this.levelSelectOpen) return;
-    if (this.paused || this.timedOut) {
+    // When level select, paused, or finished (victory/failure), freeze simulation & timer
+    if (this.levelSelectOpen || this.outcome === 'timeout' || this.outcome === 'shattered') return;
+    if (this.paused) {
       const level = this.puzzle.getCurrentLevel();
       const progressPct = Math.round(this.computeProgressRatio() * 100);
       this.ui.setPaused(true, {
-        mode: this.timedOut ? 'timeout' : 'pause',
+        mode: 'pause',
         levelLabel: `${this.puzzle.levelIndex + 1}/${this.puzzle.getLevelCount()} · ${level.name}`,
         timerSeconds: this.getTimerDisplaySeconds(),
         progressPct,
@@ -639,20 +660,9 @@ export class KaleidoGame {
       return;
     }
 
-    // Advance puzzle timer & check countdown limit on timed levels (Level 2+)
+    // Advance puzzle timer while actively playing
     if (!this.puzzle.levelSolved) {
       this.levelTimerSeconds += clampedDt;
-      const limit = this.puzzle.getTimeLimitSeconds();
-      if (limit !== null && this.levelTimerSeconds >= limit) {
-        this.levelTimerSeconds = limit;
-        this.timedOut = true;
-        this.mode = GAME_MODES.TIMEOUT;
-        this.handlePointerUp();
-        this.physics.setKeyboardMoveVector(0, 0);
-        this.physics.setAxisRotateInput(0);
-        this.syncUiLabels();
-        return;
-      }
     }
 
     // Apply smooth velocity-based keyboard movement & axis rotation vectors
@@ -731,6 +741,12 @@ export class KaleidoGame {
           this.puzzle.lastRewardTimer = 3.2;
         }
       }
+      // Update best score with time bonus included
+      const runPoints = Math.max(0, this.puzzle.score - this.puzzle.levelRunScoreStart);
+      if (runPoints > this.puzzle.bestScores[this.puzzle.levelIndex]) {
+        this.puzzle.bestScores[this.puzzle.levelIndex] = runPoints;
+        this.puzzle.saveProgress();
+      }
       // Celebratory harmonic cascade across all 6 monochord strings
       this.physics.strings.forEach((s, idx) => {
         this.physics.pluckString(s.id, 0.85 + (idx % 2) * 0.12, 0, { bothSegments: s.divisionPoint !== null });
@@ -747,6 +763,32 @@ export class KaleidoGame {
         mirrored: false,
       });
     }
+
+    // Evaluate explicit win / lose outcome cleanly every frame
+    const nextOutcome = evaluateLevelOutcome({
+      levelSolved: this.puzzle.levelSolved,
+      allComplete: this.puzzle.allComplete,
+      timeLimitSeconds: this.puzzle.getTimeLimitSeconds(),
+      elapsedSeconds: this.levelTimerSeconds,
+      hazardHits: this.physics.hazardHitCount,
+      maxHazardHits: this.puzzle.getMaxHazardHits(),
+    });
+
+    if (nextOutcome !== 'playing' && this.outcome === 'none') {
+      this.outcome = nextOutcome;
+      if (nextOutcome === 'timeout' || nextOutcome === 'shattered') {
+        this.timedOut = nextOutcome === 'timeout';
+        this.mode = GAME_MODES.FAILURE;
+        this.handlePointerUp();
+        this.physics.setKeyboardMoveVector(0, 0);
+        this.physics.setAxisRotateInput(0);
+      } else {
+        this.mode = GAME_MODES.VICTORY;
+      }
+      this.syncUiLabels();
+    }
+
+    this.ui.setIntegrity(this.physics.hazardHitCount, this.puzzle.getMaxHazardHits());
 
     const level = this.puzzle.getCurrentLevel();
     const progressPct = Math.round(this.computeProgressRatio() * 100);

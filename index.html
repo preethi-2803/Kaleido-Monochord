@@ -26,10 +26,11 @@
           <p class="game-subtitle">Rose Window &middot; Harmonic Ratio Puzzle</p>
         </div>
 
-        <div class="puzzle-strip" aria-label="Puzzle progress and timer">
+        <div id="puzzle-strip-inner" class="puzzle-strip" aria-label="Puzzle progress and timer">
           <span id="puzzle-badge" class="puzzle-badge">1/5</span>
           <span id="puzzle-name" class="puzzle-name">Octave Balance</span>
           <span id="puzzle-timer" class="puzzle-timer" aria-label="Elapsed time">00:00</span>
+          <span id="puzzle-integrity" class="puzzle-integrity" hidden aria-label="Harmony remaining"></span>
           <div class="progress-wrap" aria-label="Completion progress">
             <div class="progress-track">
               <div id="puzzle-progress-fill" class="progress-fill" style="width: 0%;"></div>
@@ -142,6 +143,67 @@
             <button id="btn-pause-levels" class="hud-btn" type="button">Levels</button>
             <button id="btn-pause-restart" class="hud-btn" type="button">Restart Puzzle</button>
             <button id="btn-pause-restart-all" class="hud-btn" type="button">Restart All</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Polished Stained-Glass Victory Screen -->
+      <section
+        id="victory-overlay"
+        class="outcome-overlay outcome-victory"
+        hidden
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="victory-title"
+      >
+        <div class="outcome-card outcome-card-victory">
+          <span id="victory-badge" class="outcome-badge">Harmony Achieved</span>
+          <h2 id="victory-title" class="outcome-title">Level Complete</h2>
+          <p id="victory-subtitle" class="outcome-subtitle">Level 1 &middot; Calm Symmetry</p>
+          <dl class="pause-stats">
+            <dt>Time</dt>
+            <dd id="victory-time">00:00</dd>
+            <dt>Accuracy</dt>
+            <dd id="victory-accuracy">100%</dd>
+            <dt>Score Earned</dt>
+            <dd id="victory-score">0 pts</dd>
+            <dt>Best Score</dt>
+            <dd id="victory-best">0 pts</dd>
+          </dl>
+          <div class="pause-actions">
+            <button id="btn-victory-next" class="hud-btn hud-btn-primary" type="button">Next Level</button>
+            <button id="btn-victory-retry" class="hud-btn" type="button">Retry</button>
+            <button id="btn-victory-levels" class="hud-btn" type="button">Levels</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Polished Stained-Glass Failure Screen -->
+      <section
+        id="failure-overlay"
+        class="outcome-overlay outcome-failure"
+        hidden
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="failure-title"
+      >
+        <div class="outcome-card outcome-card-failure">
+          <span id="failure-badge" class="outcome-badge outcome-badge-fail">Time Expired</span>
+          <h2 id="failure-title" class="outcome-title">Puzzle Failed</h2>
+          <p id="failure-subtitle" class="outcome-subtitle">Level 2 &middot; Twin Resonance</p>
+          <dl class="pause-stats">
+            <dt>Reason</dt>
+            <dd id="failure-reason">Countdown reached 00:00</dd>
+            <dt>Progress</dt>
+            <dd id="failure-progress">0%</dd>
+            <dt>Ratios Locked</dt>
+            <dd id="failure-locked">0 / 2</dd>
+            <dt>Score</dt>
+            <dd id="failure-score">0 pts</dd>
+          </dl>
+          <div class="pause-actions">
+            <button id="btn-failure-retry" class="hud-btn hud-btn-danger" type="button">Retry</button>
+            <button id="btn-failure-levels" class="hud-btn" type="button">Levels</button>
           </div>
         </div>
       </section>
