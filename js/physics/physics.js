@@ -649,9 +649,139 @@ export class PhysicsWorld {
     /** @type {Array<{ xRatio: number, yRatio: number, lengthRatio: number, speedScale: number, alpha: number }>} */
     this.tideParticles = [];
 
+    /** Autonomous moving shard hazard/drifter (enabled on Level 3: Reversing Tides) */
+    this.movingShard = null;
+
     this.initTideParticles();
     this.updateTideState(0);
     this.resetEntities();
+  }
+
+  /**
+   * Configure or disable the autonomous moving shard for the current level.
+   * @param {{
+   *   enabled: boolean,
+   *   speed?: number,
+   *   radiusRatio?: number,
+   *   amplitudeXRatio?: number,
+   *   amplitudeYRatio?: number,
+   *   knockStrength?: number,
+   * } | null} cfg
+   */
+  setMovingShardConfig(cfg) {
+    if (!cfg || !cfg.enabled) {
+      this.movingShard = null;
+      return;
+    }
+
+    const ax = cfg.amplitudeXRatio ?? 0.60;
+    const ay = cfg.amplitudeYRatio ?? 0.36;
+    this.movingShard = {
+      phase: 0,
+      speed: cfg.speed ?? 0.62,
+      radiusRatio: cfg.radiusRatio ?? 0.052,
+      amplitudeXRatio: ax,
+      amplitudeYRatio: ay,
+      knockStrength: cfg.knockStrength ?? 0.42,
+      xRatio: 0,
+      yRatio: 0,
+      vx: 0,
+      vy: 0,
+      rotation: 0,
+      cooldown: 0,
+      flash: 0,
+      trail: [],
+    };
+  }
+
+  /**
+   * Advance the autonomous moving shard along a smooth Lissajous figure-8 arc,
+   * modulated subtly by the reversing tide, and deflect nearby player shards.
+   * @param {number} dt
+   */
+  updateMovingShard(dt) {
+    const ms = this.movingShard;
+    if (!ms) return;
+
+    const prevX = ms.xRatio;
+    const prevY = ms.yRatio;
+
+    // Slight speed surge during strong tide peaks
+    const tideBoost = 1 + Math.abs(this.tideStrength) * 0.25;
+    ms.phase = (ms.phase + ms.speed * tideBoost * dt) % TWO_PI;
+
+    const nextX = Math.sin(ms.phase) * ms.amplitudeXRatio;
+    const nextY = Math.sin(ms.phase * 2) * ms.amplitudeYRatio;
+
+    ms.xRatio = nextX;
+    ms.yRatio = nextY;
+    ms.vx = dt > 0 ? (nextX - prevX) / dt : 0;
+    ms.vy = dt > 0 ? (nextY - prevY) / dt : 0;
+    ms.rotation = (ms.rotation + 1.45 * dt) % TWO_PI;
+    ms.cooldown = Math.max(0, ms.cooldown - dt);
+    ms.flash = ms.flash > 0.005 ? ms.flash * Math.exp(-4.5 * dt) : 0;
+
+    // Trail buffer
+    for (let i = ms.trail.length - 1; i >= 0; i -= 1) {
+      ms.trail[i].age += dt;
+      if (ms.trail[i].age > 0.42) ms.trail.splice(i, 1);
+    }
+    const last = ms.trail[ms.trail.length - 1];
+    if (!last || Math.hypot(ms.xRatio - last.xRatio, ms.yRatio - last.yRatio) >= 0.015) {
+      ms.trail.push({ xRatio: ms.xRatio, yRatio: ms.yRatio, age: 0 });
+      while (ms.trail.length > 14) ms.trail.shift();
+    }
+
+    // Check soft deflection collision against each player shard
+    if (ms.cooldown <= 0) {
+      for (const shard of this.shards) {
+        const minDist = ms.radiusRatio + this.getShardCollisionRadius(shard);
+        const dx = shard.xRatio - ms.xRatio;
+        const dy = shard.yRatio - ms.yRatio;
+        const dist = Math.hypot(dx, dy);
+        if (dist >= minDist) continue;
+
+        const nx = dist > 1e-5 ? dx / dist : 1;
+        const ny = dist > 1e-5 ? dy / dist : 0;
+        const overlap = minDist - dist;
+
+        // Separate cleanly so shards never overlap
+        shard.xRatio += nx * overlap;
+        shard.yRatio += ny * overlap;
+
+        // Apply gentle push away from contact normal (slightly softer while dragging)
+        const pushFactor = shard.dragging ? 0.45 : 1.0;
+        shard.vx += nx * ms.knockStrength * pushFactor;
+        shard.vy += ny * ms.knockStrength * pushFactor;
+        shard.speed = Math.hypot(shard.vx, shard.vy);
+        shard.hitFlash = 1.0;
+
+        ms.flash = 1.0;
+        ms.cooldown = 0.28;
+
+        this.recordCollision({
+          kind: 'boundary',
+          shardId: shard.id,
+          shardName: `${shard.name} · Drifter`,
+          xRatio: ms.xRatio,
+          yRatio: ms.yRatio,
+          impactSpeed: ms.knockStrength,
+          time: this.elapsed,
+        });
+        this.ripples.push({
+          kind: 'string',
+          xRatio: ms.xRatio,
+          yRatio: ms.yRatio,
+          angleRadians: 0,
+          colorKey: 'ruby',
+          age: 0,
+          duration: 0.55,
+          strength: 1.05,
+          mirrored: false,
+        });
+        break;
+      }
+    }
   }
 
   /**
@@ -1471,6 +1601,8 @@ export class PhysicsWorld {
 
     // 0. Advance reversing ebb/flood tide current cycle & ribbons
     this.updateTideState(dt);
+    // 0a. Advance autonomous moving shard drifter (Level 3: Reversing Tides)
+    this.updateMovingShard(dt);
 
     // 0b. Smooth keyboard rotation for adjustable symmetry axes
     if (!this.axisHandleDragging) {

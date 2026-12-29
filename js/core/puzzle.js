@@ -58,10 +58,22 @@ export const PUZZLE_LEVELS = Object.freeze([
   }),
   Object.freeze({
     id: 'lvl-3',
-    name: 'Cathedral Triad',
-    description: 'Align the +27° axis and form a Fourth, Major 3rd, and Octave.',
+    name: 'Reversing Tides',
+    description: 'Time 3 ratio targets (S1 3:1, S3 4:1, S6 1:1) amid strong alternating tides and a moving shard.',
     roseLayout: 'ornate',
-    tideScale: 0.72,
+    tideScale: 1.32,
+    tidePeriodSeconds: 8.5,
+    timeLimitSeconds: 60,
+    lockTolerance: 0.015,
+    holdSeconds: 0.72,
+    movingShard: Object.freeze({
+      enabled: true,
+      speed: 0.62,
+      radiusRatio: 0.052,
+      amplitudeXRatio: 0.60,
+      amplitudeYRatio: 0.36,
+      knockStrength: 0.42,
+    }),
     guided: false,
     initialAxisOffsetDeg: 27,
     targetAxisAngleDeg: 0,
@@ -287,6 +299,14 @@ export class PuzzleEngine {
   }
 
   /**
+   * Optional autonomous moving shard configuration for the current level.
+   * @returns {object | null}
+   */
+  getMovingShardConfig() {
+    return this.getCurrentLevel().movingShard ?? null;
+  }
+
+  /**
    * Produce step-by-step guided coaching text & cue target for Level 1 (or concise goal otherwise).
    * @returns {{
    *   step: number,
@@ -319,6 +339,10 @@ export class PuzzleEngine {
         text = remaining === 2
           ? 'Split lanes · Lock upper S2 (2:1) & lower S5 (1:2) against the tide'
           : 'One lane locked — hold the opposite lane ratio steady!';
+      } else if (level.movingShard?.enabled) {
+        text = remaining > 0
+          ? `Reversing Tides · Lock ${remaining} remaining target${remaining > 1 ? 's' : ''} — watch the moving shard`
+          : 'All 3 ratios locked — align the +27° axis to 0°!';
       } else {
         text = level.description;
       }

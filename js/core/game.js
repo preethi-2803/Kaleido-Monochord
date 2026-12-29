@@ -104,6 +104,7 @@ export class KaleidoGame {
     this.physics.setAxisAngle(this.puzzle.getInitialAxisAngleRad());
     this.physics.setTideScale(this.puzzle.getTideScale());
     this.physics.setTidePeriod(this.puzzle.getTidePeriodSeconds());
+    this.physics.setMovingShardConfig(this.puzzle.getMovingShardConfig());
     this.roseRenderer.bake(this.physics.bounds, this.dpr, this.puzzle.getRoseLayout());
   }
 

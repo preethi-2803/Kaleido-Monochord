@@ -48,6 +48,9 @@ export class SceneRenderer {
     this.drawShardTrails(ctx, physics);
     this.drawInvalidAxisGuides(ctx, physics);
     this.drawDragTether(ctx, physics);
+    if (physics.movingShard) {
+      this.drawMovingShard(ctx, physics);
+    }
     this.drawSymmetryShards(ctx, physics);
     this.drawAxisHandle(ctx, physics, options.puzzle ?? null);
     this.drawRatioBadges(ctx, physics);
@@ -1093,6 +1096,98 @@ export class SceneRenderer {
     ctx.beginPath();
     ctx.arc(to.x, to.y, Math.max(2.5, bounds.radius * 0.009), 0, TWO_PI);
     ctx.fill();
+    ctx.restore();
+  }
+
+  /**
+   * Render the autonomous moving shard drifter (Level 3: Reversing Tides)
+   * along with its faint figure-8 path preview, trailing ribbon, and collision pulse.
+   * @param {CanvasRenderingContext2D} ctx
+   * @param {import('../physics/physics.js').PhysicsWorld} physics
+   */
+  drawMovingShard(ctx, physics) {
+    const ms = physics.movingShard;
+    if (!ms) return;
+    const { bounds } = physics;
+    const { centerX, centerY, radius } = bounds;
+
+    // 1. Faint dashed Lissajous figure-8 orbit preview so players can time holds fairly
+    ctx.save();
+    ctx.beginPath();
+    const samples = 64;
+    for (let i = 0; i <= samples; i += 1) {
+      const a = (i / samples) * TWO_PI;
+      const px = centerX + Math.sin(a) * ms.amplitudeXRatio * radius;
+      const py = centerY + Math.sin(a * 2) * ms.amplitudeYRatio * radius;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.setLineDash([3, 8]);
+    ctx.strokeStyle = 'rgba(222, 118, 168, 0.24)';
+    ctx.lineWidth = Math.max(0.9, radius * 0.003);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // 2. Tapering motion trail
+    if (ms.trail.length >= 2) {
+      ctx.lineCap = 'round';
+      for (let i = 1; i < ms.trail.length; i += 1) {
+        const p0 = ms.trail[i - 1];
+        const p1 = ms.trail[i];
+        const frac = i / ms.trail.length;
+        const fade = clamp(1 - p1.age / 0.42, 0, 1);
+        ctx.beginPath();
+        ctx.moveTo(centerX + p0.xRatio * radius, centerY + p0.yRatio * radius);
+        ctx.lineTo(centerX + p1.xRatio * radius, centerY + p1.yRatio * radius);
+        ctx.strokeStyle = 'rgba(235, 116, 174, 0.6)';
+        ctx.globalAlpha = frac * fade * 0.52;
+        ctx.lineWidth = Math.max(1.2, ms.radiusRatio * radius * 0.55 * frac);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    // 3. Rotating prismatic ruby-violet star shard
+    const sx = centerX + ms.xRatio * radius;
+    const sy = centerY + ms.yRatio * radius;
+    const r = Math.max(6, ms.radiusRatio * radius);
+
+    // Soft danger halo
+    const auraR = r * (2.0 + ms.flash * 0.9);
+    const aura = ctx.createRadialGradient(sx, sy, r * 0.15, sx, sy, auraR);
+    aura.addColorStop(0, `rgba(255, 112, 152, ${(0.42 + ms.flash * 0.45).toFixed(3)})`);
+    aura.addColorStop(0.55, `rgba(148, 86, 224, ${(0.18 + ms.flash * 0.25).toFixed(3)})`);
+    aura.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = aura;
+    ctx.beginPath();
+    ctx.arc(sx, sy, auraR, 0, TWO_PI);
+    ctx.fill();
+
+    // Overlapping counter-rotated squares forming an 8-point prism
+    ctx.translate(sx, sy);
+    for (const offset of [0, Math.PI / 4]) {
+      ctx.save();
+      ctx.rotate(ms.rotation + offset);
+      const s = r * (offset === 0 ? 0.92 : 0.78);
+      ctx.fillStyle = ms.flash > 0.2
+        ? '#ffe8f0'
+        : offset === 0
+          ? '#e85d8e'
+          : '#9b6bff';
+      ctx.fillRect(-s, -s, s * 2, s * 2);
+      ctx.lineWidth = Math.max(1.1, radius * 0.004);
+      ctx.strokeStyle = '#090a10';
+      ctx.strokeRect(-s, -s, s * 2, s * 2);
+      ctx.restore();
+    }
+
+    // Inner bright core jewel
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.28, 0, TWO_PI);
+    ctx.fillStyle = '#fff2f7';
+    ctx.fill();
+
     ctx.restore();
   }
 
