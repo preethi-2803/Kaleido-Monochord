@@ -587,6 +587,23 @@ export function getVerticalCrossingT(prevY, nextY, lineY) {
   return clamp((lineY - prevY) / dy, 0, 1);
 }
 
+function distancePointToSegmentSq(px, py, ax, ay, bx, by) {
+  const abx = bx - ax;
+  const aby = by - ay;
+  const lenSq = abx * abx + aby * aby;
+  if (lenSq <= 1e-10) {
+    const dx = px - ax;
+    const dy = py - ay;
+    return { distSq: dx * dx + dy * dy, cx: ax, cy: ay };
+  }
+  const t = clamp(((px - ax) * abx + (py - ay) * aby) / lenSq, 0, 1);
+  const cx = ax + abx * t;
+  const cy = ay + aby * t;
+  const dx = px - cx;
+  const dy = py - cy;
+  return { distSq: dx * dx + dy * dy, cx, cy };
+}
+
 export class PhysicsWorld {
   constructor() {
     /** @type {number} */
@@ -769,20 +786,25 @@ export class PhysicsWorld {
       while (ms.trail.length > 14) ms.trail.shift();
     }
 
-    // Check soft deflection collision against each player shard
+    // Continuous swept collision check against every player shard (prevents fast rose3/rose4 tunneling)
     if (ms.cooldown <= 0) {
       for (const shard of this.shards) {
         const minDist = ms.radiusRatio + this.getShardCollisionRadius(shard);
-        const dx = shard.xRatio - ms.xRatio;
-        const dy = shard.yRatio - ms.yRatio;
-        const dist = Math.hypot(dx, dy);
-        if (dist >= minDist) continue;
+        const { distSq, cx, cy } = distancePointToSegmentSq(
+          shard.xRatio, shard.yRatio,
+          prevX, prevY,
+          nextX, nextY
+        );
+        if (distSq >= minDist * minDist) continue;
 
+        const dist = Math.sqrt(distSq);
+        const dx = shard.xRatio - cx;
+        const dy = shard.yRatio - cy;
         const nx = dist > 1e-5 ? dx / dist : 1;
         const ny = dist > 1e-5 ? dy / dist : 0;
         const overlap = minDist - dist;
 
-        // Separate cleanly so shards never overlap
+        // Separate cleanly so shards never overlap, then keep inside circular rim
         shard.xRatio += nx * overlap;
         shard.yRatio += ny * overlap;
 
@@ -792,6 +814,7 @@ export class PhysicsWorld {
         shard.vy += ny * ms.knockStrength * pushFactor;
         shard.speed = Math.hypot(shard.vx, shard.vy);
         shard.hitFlash = 1.0;
+        this.resolveBoundaryCollision(shard);
 
         ms.flash = 1.0;
         ms.cooldown = 0.28;
@@ -801,15 +824,15 @@ export class PhysicsWorld {
           kind: 'boundary',
           shardId: shard.id,
           shardName: `${shard.name} · Drifter`,
-          xRatio: ms.xRatio,
-          yRatio: ms.yRatio,
+          xRatio: cx,
+          yRatio: cy,
           impactSpeed: ms.knockStrength,
           time: this.elapsed,
         });
         this.ripples.push({
           kind: 'string',
-          xRatio: ms.xRatio,
-          yRatio: ms.yRatio,
+          xRatio: cx,
+          yRatio: cy,
           angleRadians: 0,
           colorKey: 'ruby',
           age: 0,
@@ -1117,16 +1140,14 @@ export class PhysicsWorld {
     const shard = this.shards[index];
     if (!shard) return;
 
-    const maxTargetR = ROSE_GEOMETRY.shardBoundaryRatio + 0.08;
-    const dist = Math.hypot(targetXRatio, targetYRatio);
-    if (dist > maxTargetR && dist > 0) {
-      const s = maxTargetR / dist;
-      shard.targetXRatio = targetXRatio * s;
-      shard.targetYRatio = targetYRatio * s;
-    } else {
-      shard.targetXRatio = targetXRatio;
-      shard.targetYRatio = targetYRatio;
-    }
+    if (!Number.isFinite(targetXRatio) || !Number.isFinite(targetYRatio)) return;
+    const clamped = this.clampInsideWindow(
+      targetXRatio,
+      targetYRatio,
+      this.getShardCollisionRadius(shard)
+    );
+    shard.targetXRatio = clamped.xRatio;
+    shard.targetYRatio = clamped.yRatio;
   }
 
   endShardDrag(index) {
@@ -1171,15 +1192,24 @@ export class PhysicsWorld {
     const shard = this.shards[index];
     if (!shard) return false;
 
+    const safeX = Number.isFinite(targetXRatio) ? targetXRatio : shard.xRatio;
+    const safeY = Number.isFinite(targetYRatio) ? targetYRatio : shard.yRatio;
     const dt = options.dt ?? this.fixedDelta;
     const pluckOnCross = options.pluckOnCross ?? true;
+    const resolveOverlaps = options.resolveOverlaps ?? true;
 
     shard.prevXRatio = shard.xRatio;
     shard.prevYRatio = shard.yRatio;
-    shard.xRatio = targetXRatio;
-    shard.yRatio = targetYRatio;
-    shard.targetXRatio = targetXRatio;
-    shard.targetYRatio = targetYRatio;
+    shard.xRatio = safeX;
+    shard.yRatio = safeY;
+    shard.targetXRatio = safeX;
+    shard.targetYRatio = safeY;
+
+    const hitBoundary = this.resolveBoundaryCollision(shard);
+    if (resolveOverlaps) {
+      // Pin the explicitly moved shard at its exact coordinate while separating free overlapping shards
+      this.resolveShardShardCollisions(2, index);
+    }
 
     if (dt > 0) {
       shard.vx = (shard.xRatio - shard.prevXRatio) / dt;
@@ -1188,7 +1218,6 @@ export class PhysicsWorld {
       shard.isMoving = shard.speed > 0.015;
     }
 
-    const hitBoundary = this.resolveBoundaryCollision(shard);
     this.updateStringDivisions();
     this.updateShardAxisValidity();
     if (pluckOnCross) {
@@ -1200,6 +1229,105 @@ export class PhysicsWorld {
     }
 
     return hitBoundary || Math.hypot(shard.xRatio - shard.prevXRatio, shard.yRatio - shard.prevYRatio) > 0.0001;
+  }
+
+  /**
+   * Separate any overlapping player shards with weighted positional projection
+   * and gentle relative-velocity bounce, then keep every shard inside the rim.
+   * @param {number} [iterations]
+   * @param {number} [pinnedIndex] Optional shard index held strictly fixed (e.g. explicit placement)
+   */
+  resolveShardShardCollisions(iterations = 2, pinnedIndex = -1) {
+    const count = this.shards.length;
+    if (count < 2) return 0;
+    let totalResolved = 0;
+
+    for (let iter = 0; iter < iterations; iter += 1) {
+      for (let i = 0; i < count; i += 1) {
+        for (let j = i + 1; j < count; j += 1) {
+          const a = this.shards[i];
+          const b = this.shards[j];
+          const minDist = this.getShardCollisionRadius(a) + this.getShardCollisionRadius(b);
+          const dx = b.xRatio - a.xRatio;
+          const dy = b.yRatio - a.yRatio;
+          const dist = Math.hypot(dx, dy);
+          if (dist >= minDist) continue;
+
+          const nx = dist > 1e-6 ? dx / dist : (i % 2 === 0 ? 1 : -1);
+          const ny = dist > 1e-6 ? dy / dist : 0;
+          const overlap = minDist - dist;
+
+          let wA = 0.5;
+          let wB = 0.5;
+          if (i === pinnedIndex) {
+            wA = 0;
+            wB = 1;
+          } else if (j === pinnedIndex) {
+            wA = 1;
+            wB = 0;
+          } else {
+            const aAnchored = a.dragging || a.dividingStringId !== null;
+            const bAnchored = b.dragging || b.dividingStringId !== null;
+            if (aAnchored && !bAnchored) {
+              wA = 0.15;
+              wB = 0.85;
+            } else if (bAnchored && !aAnchored) {
+              wA = 0.85;
+              wB = 0.15;
+            }
+          }
+
+          a.xRatio -= nx * overlap * wA;
+          a.yRatio -= ny * overlap * wA;
+          b.xRatio += nx * overlap * wB;
+          b.yRatio += ny * overlap * wB;
+
+          // Remove closing velocity softly along contact normal to prevent sticking/jitter
+          if (iter === 0) {
+            const rvx = b.vx - a.vx;
+            const rvy = b.vy - a.vy;
+            const vn = rvx * nx + rvy * ny;
+            if (vn < 0) {
+              const restitution = 0.25;
+              const impulse = -(1 + restitution) * vn;
+              a.vx -= impulse * nx * wA;
+              a.vy -= impulse * ny * wA;
+              b.vx += impulse * nx * wB;
+              b.vy += impulse * ny * wB;
+              a.speed = Math.hypot(a.vx, a.vy);
+              b.speed = Math.hypot(b.vx, b.vy);
+            }
+          }
+
+          // Guarantee neither separated shard leaves the circular rose window;
+          // if one gets pinned against the rim, transfer the remaining overlap to the other shard
+          const aHit = wA > 0 ? this.resolveBoundaryCollision(a) : false;
+          const bHit = wB > 0 ? this.resolveBoundaryCollision(b) : false;
+          if (aHit || bHit) {
+            const dx2 = b.xRatio - a.xRatio;
+            const dy2 = b.yRatio - a.yRatio;
+            const dist2 = Math.hypot(dx2, dy2);
+            if (dist2 < minDist) {
+              const rem = minDist - dist2;
+              const nx2 = dist2 > 1e-6 ? dx2 / dist2 : nx;
+              const ny2 = dist2 > 1e-6 ? dy2 / dist2 : ny;
+              if (bHit && !aHit && i !== pinnedIndex) {
+                a.xRatio -= nx2 * rem;
+                a.yRatio -= ny2 * rem;
+                this.resolveBoundaryCollision(a);
+              } else if (aHit && !bHit && j !== pinnedIndex) {
+                b.xRatio += nx2 * rem;
+                b.yRatio += ny2 * rem;
+                this.resolveBoundaryCollision(b);
+              }
+            }
+          }
+          totalResolved += 1;
+        }
+      }
+    }
+
+    return totalResolved;
   }
 
   rotateSelectedShard(deltaRadians) {
@@ -1218,50 +1346,70 @@ export class PhysicsWorld {
     const minP = INTERACTION_CONFIG.bridgeMinDivision;
     const maxP = INTERACTION_CONFIG.bridgeMaxDivision;
 
-    // Clear per-shard divider tags first; reassign cleanly with hysteresis
+    // Clear per-shard divider tags first; reassign with hysteresis + globally closest pairs
     for (const shard of this.shards) {
       shard.dividingStringId = null;
+    }
+
+    /** @type {Map<string, SymmetryShardState>} */
+    const assignedByString = new Map();
+    const assignedShardIds = new Set();
+
+    // Pass 1: Keep existing divider pins still within release hysteresis zone
+    for (const str of this.strings) {
+      if (!str.dividerShardId) continue;
+      const { xHalfRatio } = getChordHalfSpan(str.yRatio);
+      if (xHalfRatio <= 0.05) continue;
+      const current = this.shards.find((s) => s.id === str.dividerShardId);
+      if (!current || assignedShardIds.has(current.id)) continue;
+      const dy = Math.abs(current.yRatio - str.yRatio);
+      const inSpan = Math.abs(current.xRatio) <= xHalfRatio * 0.94;
+      if (dy <= releaseR && inSpan) {
+        assignedByString.set(str.id, current);
+        assignedShardIds.add(current.id);
+      }
+    }
+
+    // Pass 2: Match remaining free shards to their globally nearest string inside attachR
+    const selectedId = this.shards[this.selectedShardIndex]?.id ?? null;
+    const candidates = [];
+    for (const str of this.strings) {
+      if (assignedByString.has(str.id)) continue;
+      const { xHalfRatio } = getChordHalfSpan(str.yRatio);
+      if (xHalfRatio <= 0.05) continue;
+      for (const shard of this.shards) {
+        if (assignedShardIds.has(shard.id)) continue;
+        const dy = Math.abs(shard.yRatio - str.yRatio);
+        const inSpan = Math.abs(shard.xRatio) <= xHalfRatio * 0.94;
+        if (dy <= attachR && inSpan) {
+          candidates.push({ str, shard, dy, isSelected: shard.id === selectedId });
+        }
+      }
+    }
+    candidates.sort((a, b) => {
+      const diff = a.dy - b.dy;
+      if (Math.abs(diff) > 1e-4) return diff;
+      return (b.isSelected ? 1 : 0) - (a.isSelected ? 1 : 0);
+    });
+    for (const cand of candidates) {
+      if (assignedByString.has(cand.str.id) || assignedShardIds.has(cand.shard.id)) continue;
+      assignedByString.set(cand.str.id, cand.shard);
+      assignedShardIds.add(cand.shard.id);
     }
 
     for (const str of this.strings) {
       const { xHalfRatio } = getChordHalfSpan(str.yRatio);
       if (xHalfRatio <= 0.05) continue;
-
-      let chosenShard = null;
-      let chosenDist = Infinity;
-
-      // Prefer existing divider if still within release hysteresis zone
-      if (str.dividerShardId) {
-        const current = this.shards.find((s) => s.id === str.dividerShardId);
-        if (current) {
-          const dy = Math.abs(current.yRatio - str.yRatio);
-          const inSpan = Math.abs(current.xRatio) <= xHalfRatio * 0.94;
-          if (dy <= releaseR && inSpan) {
-            chosenShard = current;
-            chosenDist = dy;
-          }
-        }
-      }
-
-      // Otherwise choose closest free shard inside attach threshold
-      if (!chosenShard) {
-        for (const shard of this.shards) {
-          if (shard.dividingStringId !== null) continue;
-          const dy = Math.abs(shard.yRatio - str.yRatio);
-          const inSpan = Math.abs(shard.xRatio) <= xHalfRatio * 0.94;
-          if (dy <= attachR && inSpan && dy < chosenDist) {
-            chosenShard = shard;
-            chosenDist = dy;
-          }
-        }
-      }
+      const chosenShard = assignedByString.get(str.id) ?? null;
 
       if (chosenShard) {
         const wasUndivided = str.dividerShardId === null;
         str.dividerShardId = chosenShard.id;
         chosenShard.dividingStringId = str.id;
 
-        const rawP = (chosenShard.xRatio + xHalfRatio) / (2 * xHalfRatio);
+        const rawP = Number.isFinite(chosenShard.xRatio)
+          ? (chosenShard.xRatio + xHalfRatio) / (2 * xHalfRatio)
+          : 0.5;
         const clampedP = clamp(rawP, minP, maxP);
         str.divisionPoint = clampedP;
 
@@ -1335,6 +1483,13 @@ export class PhysicsWorld {
    * @returns {boolean}
    */
   resolveBoundaryCollision(shard) {
+    if (!Number.isFinite(shard.xRatio) || !Number.isFinite(shard.yRatio)) {
+      shard.xRatio = 0;
+      shard.yRatio = 0;
+      shard.vx = 0;
+      shard.vy = 0;
+      shard.speed = 0;
+    }
     const collisionR = this.getShardCollisionRadius(shard);
     const maxCenterR = Math.max(0.08, ROSE_GEOMETRY.shardBoundaryRatio - collisionR);
     const dist = Math.hypot(shard.xRatio, shard.yRatio);
@@ -1422,7 +1577,8 @@ export class PhysicsWorld {
       if (tCross !== null) {
         contactX = prevX + (shard.xRatio - prevX) * tCross;
         hit = Math.abs(contactX) <= xHalfRatio + hitR * 0.65;
-      } else {
+      } else if (str.dividerShardId !== shard.id) {
+        // Avoid spurious graze plucks while a shard is already seated as this string's bridge pin
         const distToLine = Math.abs(shard.yRatio - str.yRatio);
         const prevDistToLine = Math.abs(prevY - str.yRatio);
         if (distToLine < prevDistToLine && distToLine <= hitR * 0.55 && Math.abs(shard.xRatio) <= xHalfRatio + hitR * 0.5) {
@@ -1785,6 +1941,9 @@ export class PhysicsWorld {
       shard.hitFlash = shard.hitFlash > 0.005 ? shard.hitFlash * flashDecay : 0;
       shard.boundaryFlash = shard.boundaryFlash > 0.005 ? shard.boundaryFlash * flashDecay : 0;
     });
+
+    // 1b. Resolve shard-to-shard overlaps cleanly so jewels never stack or fight over bridge pins
+    this.resolveShardShardCollisions(2);
 
     // 2. Refresh shard-to-string division bridges, exact ratios & axis validity
     this.updateStringDivisions();
