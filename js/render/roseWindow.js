@@ -97,7 +97,7 @@ export class RoseWindowRenderer {
       this.drawDecorativeMonochordGuides(ctx, bounds);
       this.drawCentralOculus(ctx, bounds);
     } else if (layout === 'simple') {
-      // Balanced intermediate layout for Level 2: Pythagorean Fifth
+      // Balanced intermediate layout for Level 2: Twin Resonance
       this.drawSimpleBorderRing(ctx, bounds, 18);
       this.drawPetalRing(ctx, bounds, 8);
       this.drawMedallionRing(ctx, bounds);

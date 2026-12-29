@@ -711,7 +711,9 @@ export class PuzzleEngine {
       const remaining = this.targets.filter((t) => !t.locked).length;
       let text;
       if (remaining === 0 && !this.axisChallenge.isAligned) {
-        text = 'Both targets locked — align the rose axis to 0°!';
+        text = this.targets.length === 2
+          ? 'Both targets locked — align the rose axis to 0°!'
+          : `All ${this.targets.length} targets locked — align the rose axis to 0°!`;
       } else if (level.splitLanes) {
         text = remaining === 2
           ? 'Split lanes · Lock upper S2 (2:1) & lower S5 (1:2) against the tide'
@@ -719,7 +721,7 @@ export class PuzzleEngine {
       } else if (level.movingShard?.pattern === 'rose4') {
         text = remaining > 0
           ? `Monochord Mastery · ${remaining} ratio${remaining > 1 ? 's' : ''} left — balance tides, axis & shard!`
-          : 'All final ratios locked — align the +42° axis for mastery!';
+          : `All final ratios locked — align the +${level.initialAxisOffsetDeg}° axis for mastery!`;
       } else if (level.movingShard?.pattern === 'rose3') {
         text = remaining > 0
           ? `Broken Axis · Align ${level.initialAxisOffsetDeg}° axis & lock ${remaining} ratio${remaining > 1 ? 's' : ''} (tight ${level.timeLimitSeconds}s limit)`

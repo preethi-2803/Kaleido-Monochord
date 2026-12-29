@@ -241,6 +241,7 @@ export class KaleidoGame {
         }
         break;
       case 'toggleLevels':
+        if (this.howtoOpen || this.settingsOpen) break;
         this.toggleLevelSelect();
         break;
       case 'toggleLight':
@@ -271,7 +272,7 @@ export class KaleidoGame {
         }
         break;
       case 'nextPuzzle':
-        if (this.levelSelectOpen) break;
+        if (this.menuOpen || this.howtoOpen || this.settingsOpen || this.levelSelectOpen) break;
         if (this.outcome === 'timeout' || this.outcome === 'shattered') {
           this.resetScene();
         } else if (!this.paused && this.puzzle.levelSolved) {
@@ -279,6 +280,7 @@ export class KaleidoGame {
         }
         break;
       case 'resetView':
+        if (this.menuOpen || this.howtoOpen || this.settingsOpen || this.levelSelectOpen) break;
         this.resetScene();
         break;
       case 'pluck1':
@@ -672,12 +674,28 @@ export class KaleidoGame {
     this.levelTimerSeconds = 0;
     this.outcome = 'none';
     this.timedOut = false;
+    this.draggedShardIndex = -1;
+    this.draggedStringId = null;
+    this.lastCollisionSeen = 0;
+    this.lastHazardSeen = 0;
+    this.lastStatusText = '';
+    this.input.resetPointer();
     this.physics.reset();
+    this.physics.symmetryOrder = this.settings.getAll().symmetryOrder;
+    this.applyLevelEnvironment();
     this.syncUiLabels();
   }
 
   openLevelSelect() {
-    this.levelsReturnScreen = this.menuOpen ? 'menu' : (this.paused ? 'paused' : 'active');
+    this.levelsReturnScreen = this.menuOpen
+      ? 'menu'
+      : this.paused
+        ? 'paused'
+        : this.outcome === 'victory' || this.outcome === 'grand_victory'
+          ? 'victory'
+          : this.outcome === 'timeout' || this.outcome === 'shattered'
+            ? 'failure'
+            : 'active';
     this.menuOpen = false;
     this.howtoOpen = false;
     this.settingsOpen = false;
@@ -695,6 +713,9 @@ export class KaleidoGame {
     if (this.levelsReturnScreen === 'menu') {
       this.menuOpen = true;
       this.mode = GAME_MODES.MENU;
+    } else if (this.levelsReturnScreen === 'paused' && this.outcome === 'none') {
+      this.paused = true;
+      this.mode = GAME_MODES.PAUSED;
     } else if (this.outcome === 'victory' || this.outcome === 'grand_victory') {
       this.mode = GAME_MODES.VICTORY;
     } else if (this.outcome === 'timeout' || this.outcome === 'shattered') {
@@ -712,6 +733,9 @@ export class KaleidoGame {
 
   selectLevel(index) {
     if (!this.puzzle.selectLevel(index)) return false;
+    this.menuOpen = false;
+    this.howtoOpen = false;
+    this.settingsOpen = false;
     this.levelSelectOpen = false;
     this.paused = false;
     this.timedOut = false;
@@ -720,6 +744,9 @@ export class KaleidoGame {
     this.levelTimerSeconds = 0;
     this.draggedShardIndex = -1;
     this.draggedStringId = null;
+    this.lastCollisionSeen = 0;
+    this.lastHazardSeen = 0;
+    this.lastStatusText = '';
     this.input.resetPointer();
     this.physics.resetEntities();
     this.applyLevelEnvironment();
@@ -728,7 +755,7 @@ export class KaleidoGame {
   }
 
   togglePause() {
-    if (this.outcome !== 'none' || this.levelSelectOpen) return;
+    if (this.menuOpen || this.howtoOpen || this.settingsOpen || this.outcome !== 'none' || this.levelSelectOpen) return;
     this.paused = !this.paused;
     this.mode = this.paused ? GAME_MODES.PAUSED : GAME_MODES.ACTIVE;
     if (this.paused) {
@@ -748,13 +775,15 @@ export class KaleidoGame {
     this.levelTimerSeconds = 0;
     this.draggedShardIndex = -1;
     this.draggedStringId = null;
+    this.lastCollisionSeen = 0;
+    this.lastHazardSeen = 0;
+    this.lastStatusText = '';
     this.input.resetPointer();
     this.physics.reset();
-    if (this.puzzle.allComplete) {
-      this.puzzle.restartAll();
-    } else {
-      this.puzzle.resetCurrentLevel();
-    }
+    this.physics.symmetryOrder = this.settings.getAll().symmetryOrder;
+    // Always retry the current level (Replay Campaign handles restarting from Level 1)
+    this.puzzle.allComplete = false;
+    this.puzzle.resetCurrentLevel();
     this.applyLevelEnvironment();
     this.syncUiLabels();
   }
@@ -768,8 +797,12 @@ export class KaleidoGame {
     this.levelTimerSeconds = 0;
     this.draggedShardIndex = -1;
     this.draggedStringId = null;
+    this.lastCollisionSeen = 0;
+    this.lastHazardSeen = 0;
+    this.lastStatusText = '';
     this.input.resetPointer();
     this.physics.reset();
+    this.physics.symmetryOrder = this.settings.getAll().symmetryOrder;
     this.puzzle.restartAll();
     this.applyLevelEnvironment();
     this.syncUiLabels();
@@ -784,9 +817,14 @@ export class KaleidoGame {
     this.levelTimerSeconds = 0;
     this.draggedShardIndex = -1;
     this.draggedStringId = null;
+    this.lastCollisionSeen = 0;
+    this.lastHazardSeen = 0;
+    this.lastStatusText = '';
+    this.input.resetPointer();
     if (this.puzzle.allComplete) {
       this.puzzle.restartAll();
       this.physics.reset();
+      this.physics.symmetryOrder = this.settings.getAll().symmetryOrder;
     } else {
       this.puzzle.nextLevel();
       this.physics.resetEntities();

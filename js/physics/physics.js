@@ -993,6 +993,10 @@ export class PhysicsWorld {
 
     this.selectedShardIndex = 0;
     this.keyboardInput = { x: 0, y: 0 };
+    this.axisVelocity = 0;
+    this.axisRotateInput = 0;
+    this.axisHandleDragging = false;
+    this.axisHandleHovered = false;
     this.ripples = [];
     this.sparkles = [];
     this.recentCollisions = [];
