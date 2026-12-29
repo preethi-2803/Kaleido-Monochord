@@ -74,6 +74,7 @@ export class KaleidoGame {
     this.lastStatusText = '';
     this.lastCollisionSeen = 0;
     this.lastHazardSeen = 0;
+    this.needsStaticRedraw = true;
 
     this.reducedMotionMedia =
       typeof window !== 'undefined' && typeof window.matchMedia === 'function'
@@ -214,6 +215,7 @@ export class KaleidoGame {
 
     const bounds = this.physics.setViewport(width, height);
     this.roseRenderer.bake(bounds, dpr);
+    this.needsStaticRedraw = true;
   }
 
   /**
@@ -923,6 +925,7 @@ export class KaleidoGame {
         : `${shardName} · ${level.name}`;
     this.lastStatusText = nextStatus;
     this.ui.setStatus(nextStatus);
+    this.needsStaticRedraw = true;
   }
 
   startLoop() {
@@ -944,7 +947,12 @@ export class KaleidoGame {
       }
 
       this.update(rawDt, timestamp);
-      this.render();
+      // Skip redundant 60fps canvas redraws while paused or viewing static Level Select modal (saves mobile GPU/battery)
+      const isIdleModal = (this.paused || this.levelSelectOpen) && !this.needsStaticRedraw;
+      if (!isIdleModal) {
+        this.render();
+        this.needsStaticRedraw = false;
+      }
       this.input.endFrame();
 
       this.rafId = window.requestAnimationFrame(tick);

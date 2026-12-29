@@ -647,6 +647,9 @@ export class PhysicsWorld {
     this.collisionCount = 0;
     /** @type {number} */
     this.boundaryGlow = 0;
+    this._divAssignedByString?.clear();
+    this._divAssignedShards?.clear();
+    if (this._divCandidates) this._divCandidates.length = 0;
     /** @type {string} */
     this.lastCollisionLabel = 'None';
     /** @type {number} */
@@ -1002,6 +1005,9 @@ export class PhysicsWorld {
     this.recentCollisions = [];
     this.collisionCount = 0;
     this.boundaryGlow = 0;
+    this._divAssignedByString?.clear();
+    this._divAssignedShards?.clear();
+    if (this._divCandidates) this._divCandidates.length = 0;
     this.lastCollisionLabel = 'None';
     this.lastCollisionTimestamp = -10;
     this.hazardHitCount = 0;
@@ -1355,16 +1361,27 @@ export class PhysicsWorld {
       shard.dividingStringId = null;
     }
 
-    /** @type {Map<string, SymmetryShardState>} */
-    const assignedByString = new Map();
-    const assignedShardIds = new Set();
+    // Reuse scratch collections to avoid Map/Set/Array allocations every 60Hz frame
+    const assignedByString = this._divAssignedByString ?? (this._divAssignedByString = new Map());
+    const assignedShardIds = this._divAssignedShards ?? (this._divAssignedShards = new Set());
+    const candidates = this._divCandidates ?? (this._divCandidates = []);
+    assignedByString.clear();
+    assignedShardIds.clear();
+    candidates.length = 0;
 
     // Pass 1: Keep existing divider pins still within release hysteresis zone
-    for (const str of this.strings) {
+    for (let sIdx = 0; sIdx < this.strings.length; sIdx += 1) {
+      const str = this.strings[sIdx];
       if (!str.dividerShardId) continue;
       const { xHalfRatio } = getChordHalfSpan(str.yRatio);
       if (xHalfRatio <= 0.05) continue;
-      const current = this.shards.find((s) => s.id === str.dividerShardId);
+      let current = null;
+      for (let j = 0; j < this.shards.length; j += 1) {
+        if (this.shards[j].id === str.dividerShardId) {
+          current = this.shards[j];
+          break;
+        }
+      }
       if (!current || assignedShardIds.has(current.id)) continue;
       const dy = Math.abs(current.yRatio - str.yRatio);
       const inSpan = Math.abs(current.xRatio) <= xHalfRatio * 0.94;
@@ -1376,12 +1393,13 @@ export class PhysicsWorld {
 
     // Pass 2: Match remaining free shards to their globally nearest string inside attachR
     const selectedId = this.shards[this.selectedShardIndex]?.id ?? null;
-    const candidates = [];
-    for (const str of this.strings) {
+    for (let sIdx = 0; sIdx < this.strings.length; sIdx += 1) {
+      const str = this.strings[sIdx];
       if (assignedByString.has(str.id)) continue;
       const { xHalfRatio } = getChordHalfSpan(str.yRatio);
       if (xHalfRatio <= 0.05) continue;
-      for (const shard of this.shards) {
+      for (let j = 0; j < this.shards.length; j += 1) {
+        const shard = this.shards[j];
         if (assignedShardIds.has(shard.id)) continue;
         const dy = Math.abs(shard.yRatio - str.yRatio);
         const inSpan = Math.abs(shard.xRatio) <= xHalfRatio * 0.94;
@@ -1390,12 +1408,15 @@ export class PhysicsWorld {
         }
       }
     }
-    candidates.sort((a, b) => {
-      const diff = a.dy - b.dy;
-      if (Math.abs(diff) > 1e-4) return diff;
-      return (b.isSelected ? 1 : 0) - (a.isSelected ? 1 : 0);
-    });
-    for (const cand of candidates) {
+    if (candidates.length > 1) {
+      candidates.sort((a, b) => {
+        const diff = a.dy - b.dy;
+        if (Math.abs(diff) > 1e-4) return diff;
+        return (b.isSelected ? 1 : 0) - (a.isSelected ? 1 : 0);
+      });
+    }
+    for (let i = 0; i < candidates.length; i += 1) {
+      const cand = candidates[i];
       if (assignedByString.has(cand.str.id) || assignedShardIds.has(cand.shard.id)) continue;
       assignedByString.set(cand.str.id, cand.shard);
       assignedShardIds.add(cand.shard.id);
@@ -1879,12 +1900,16 @@ export class PhysicsWorld {
     const tideAccel = this.tideStrength * TIDE_CONFIG.maxShardAccel;
 
     // 1. Update shards (smooth motion, tide current force, boundary collisions, trails)
+    let anyShardMoved = false;
     this.shards.forEach((shard, idx) => {
       shard.prevXRatio = shard.xRatio;
       shard.prevYRatio = shard.yRatio;
 
-      for (const strId of Object.keys(shard.stringCooldowns)) {
-        shard.stringCooldowns[strId] = Math.max(0, shard.stringCooldowns[strId] - dt);
+      // Zero-allocation cooldown decrement (replaces Object.keys allocation per shard per frame)
+      for (const strId in shard.stringCooldowns) {
+        if (shard.stringCooldowns[strId] > 0) {
+          shard.stringCooldowns[strId] = Math.max(0, shard.stringCooldowns[strId] - dt);
+        }
       }
 
       if (shard.dragging) {
@@ -1929,6 +1954,7 @@ export class PhysicsWorld {
 
       this.resolveBoundaryCollision(shard);
       if (shard.xRatio !== shard.prevXRatio || shard.yRatio !== shard.prevYRatio) {
+        anyShardMoved = true;
         this.detectStringCollisions(shard, shard.prevXRatio, shard.prevYRatio);
       }
 
@@ -1946,8 +1972,10 @@ export class PhysicsWorld {
       shard.boundaryFlash = shard.boundaryFlash > 0.005 ? shard.boundaryFlash * flashDecay : 0;
     });
 
-    // 1b. Resolve shard-to-shard overlaps cleanly so jewels never stack or fight over bridge pins
-    this.resolveShardShardCollisions(2);
+    // 1b. Resolve shard-to-shard overlaps only when at least one shard moved (skips idle frames)
+    if (anyShardMoved || this.movingShard !== null) {
+      this.resolveShardShardCollisions(2);
+    }
 
     // 2. Refresh shard-to-string division bridges, exact ratios & axis validity
     this.updateStringDivisions();
@@ -1999,20 +2027,25 @@ export class PhysicsWorld {
       str.ratioLockFlash = str.ratioLockFlash > 0.004 ? str.ratioLockFlash * Math.exp(-2.8 * dt) : 0;
     }
 
-    // 5. Advance & expire collision / ratio-lock ripples
+    // 5. Advance & expire collision / ratio-lock ripples via O(1) swap-remove
     for (let i = this.ripples.length - 1; i >= 0; i -= 1) {
-      this.ripples[i].age += dt;
-      if (this.ripples[i].age >= this.ripples[i].duration) {
-        this.ripples.splice(i, 1);
+      const r = this.ripples[i];
+      r.age += dt;
+      if (r.age >= r.duration) {
+        const lastIdx = this.ripples.length - 1;
+        if (i !== lastIdx) this.ripples[i] = this.ripples[lastIdx];
+        this.ripples.pop();
       }
     }
 
-    // 6. Advance & expire glowing glass sparkle motes
+    // 6. Advance & expire glowing glass sparkle motes via O(1) swap-remove
     for (let i = this.sparkles.length - 1; i >= 0; i -= 1) {
       const sp = this.sparkles[i];
       sp.age += dt;
       if (sp.age >= sp.duration) {
-        this.sparkles.splice(i, 1);
+        const lastIdx = this.sparkles.length - 1;
+        if (i !== lastIdx) this.sparkles[i] = this.sparkles[lastIdx];
+        this.sparkles.pop();
         continue;
       }
       sp.xRatio += sp.vx * dt;

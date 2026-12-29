@@ -922,6 +922,12 @@ export class SceneRenderer {
 
     const traceLivePath = () => {
       ctx.beginPath();
+      if (!isVibrating || (reducedMotion && Math.abs(dragPx) <= 0.25)) {
+        // Fast 2-point straight chord when string is calm (skips 36 trig samples per pass)
+        ctx.moveTo(x0, yBase);
+        ctx.lineTo(x1, yBase);
+        return;
+      }
       for (let i = 0; i <= SEGMENT_SAMPLES; i += 1) {
         const u = i / SEGMENT_SAMPLES;
         const x = x0 + span * u;
@@ -1281,17 +1287,23 @@ export class SceneRenderer {
 
   drawSymmetryShards(ctx, physics) {
     const { bounds, shards, symmetryOrder, selectedShardIndex } = physics;
+    // Compute N-fold reflected copies ONCE per shard and reuse across polygon & draw passes
+    const copiesPerShard = new Array(shards.length);
+    for (let i = 0; i < shards.length; i += 1) {
+      copiesPerShard[i] = getShardSymmetryCopies(shards[i], symmetryOrder);
+    }
 
     const selected = shards[selectedShardIndex];
-    if (selected) {
-      const copies = getShardSymmetryCopies(selected, symmetryOrder);
+    const selectedCopies = copiesPerShard[selectedShardIndex];
+    if (selected && selectedCopies) {
       ctx.save();
       ctx.beginPath();
-      copies.forEach((copy, idx) => {
+      for (let i = 0; i < selectedCopies.length; i += 1) {
+        const copy = selectedCopies[i];
         const pt = normalizedToCanvas(copy.xRatio, copy.yRatio, bounds);
-        if (idx === 0) ctx.moveTo(pt.x, pt.y);
+        if (i === 0) ctx.moveTo(pt.x, pt.y);
         else ctx.lineTo(pt.x, pt.y);
-      });
+      }
       ctx.closePath();
       const polyAlpha = selected.isMoving ? 0.36 : 0.22;
       ctx.strokeStyle = `rgba(242, 214, 148, ${polyAlpha.toFixed(3)})`;
@@ -1300,22 +1312,27 @@ export class SceneRenderer {
       ctx.restore();
     }
 
-    shards.forEach((shard, shardIdx) => {
-      const copies = getShardSymmetryCopies(shard, symmetryOrder);
+    for (let shardIdx = 0; shardIdx < shards.length; shardIdx += 1) {
+      const shard = shards[shardIdx];
+      const copies = copiesPerShard[shardIdx];
       const isSelected = shardIdx === selectedShardIndex;
       const idleBreath = optionsPulse(physics.elapsed, shardIdx);
-      for (const copy of copies) {
+      const speedRatio = clamp(shard.speed / INTERACTION_CONFIG.shardMaxSpeed, 0, 1);
+      const sizePx = shard.sizeRatio * bounds.radius;
+      const isDividing = shard.dividingStringId !== null;
+      for (let c = 0; c < copies.length; c += 1) {
+        const copy = copies[c];
         if (copy.isPrimary) continue;
         const pos = normalizedToCanvas(copy.xRatio, copy.yRatio, bounds);
-        this.drawShardFacet(ctx, pos.x, pos.y, shard.sizeRatio * bounds.radius, copy.rotation, shard.colorKey, {
+        this.drawShardFacet(ctx, pos.x, pos.y, sizePx, copy.rotation, shard.colorKey, {
           isPrimary: false,
           isSelected,
           isHovered: false,
           isDragging: shard.dragging,
           isMoving: shard.isMoving,
-          isDividing: shard.dividingStringId !== null,
+          isDividing,
           axisValid: shard.axisValid,
-          speedRatio: clamp(shard.speed / INTERACTION_CONFIG.shardMaxSpeed, 0, 1),
+          speedRatio,
           idlePulse: idleBreath,
           hitFlash: shard.hitFlash,
           boundaryFlash: shard.boundaryFlash,
@@ -1323,9 +1340,10 @@ export class SceneRenderer {
           vy: shard.vy,
         });
       }
-    });
+    }
 
-    shards.forEach((shard, shardIdx) => {
+    for (let shardIdx = 0; shardIdx < shards.length; shardIdx += 1) {
+      const shard = shards[shardIdx];
       const pos = normalizedToCanvas(shard.xRatio, shard.yRatio, bounds);
       const isSelected = shardIdx === selectedShardIndex;
       this.drawShardFacet(ctx, pos.x, pos.y, shard.sizeRatio * bounds.radius, shard.rotation, shard.colorKey, {
@@ -1343,7 +1361,7 @@ export class SceneRenderer {
         vx: shard.vx,
         vy: shard.vy,
       });
-    });
+    }
   }
 
   /**
@@ -1500,9 +1518,16 @@ export class SceneRenderer {
       ctx.restore();
     }
 
+    // Fast translucent drop-shadow diamond (avoids expensive CPU shadowBlur convolution on mobile)
     if (flags.isPrimary) {
-      ctx.shadowColor = 'rgba(0, 0, 0, 0.62)';
-      ctx.shadowBlur = Math.max(8, sizePx * 0.35);
+      ctx.beginPath();
+      ctx.moveTo(0, -h + 3);
+      ctx.lineTo(w + 2, 3);
+      ctx.lineTo(0, h + 3);
+      ctx.lineTo(-w - 2, 3);
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.34)';
+      ctx.fill();
     }
 
     const grad = ctx.createLinearGradient(0, -h, 0, h);
@@ -1527,9 +1552,6 @@ export class SceneRenderer {
       ctx.fill();
       ctx.restore();
     }
-
-    ctx.shadowColor = 'transparent';
-    ctx.shadowBlur = 0;
 
     // Four-facet cut stained-glass jewel shading for rich crystal depth
     // Upper-left (brightest key light)
