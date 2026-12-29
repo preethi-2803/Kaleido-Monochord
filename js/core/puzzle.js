@@ -40,7 +40,8 @@ export const PUZZLE_LEVELS = Object.freeze([
     roseLayout: 'calm',
     tideScale: 0.20,
     tidePeriodSeconds: 16.0,
-    parTimeSeconds: 22,
+    timeLimitSeconds: 90,
+    parTimeSeconds: 25,
     lockTolerance: 0.022,
     holdSeconds: 0.48,
     guided: true,
@@ -61,7 +62,7 @@ export const PUZZLE_LEVELS = Object.freeze([
     splitLanes: true,
     tideScale: 0.72,
     tidePeriodSeconds: 12.5,
-    timeLimitSeconds: 65,
+    timeLimitSeconds: 75,
     parTimeSeconds: 36,
     lockTolerance: 0.018,
     holdSeconds: 0.60,
@@ -83,7 +84,7 @@ export const PUZZLE_LEVELS = Object.freeze([
     roseLayout: 'ornate',
     tideScale: 1.05,
     tidePeriodSeconds: 9.2,
-    timeLimitSeconds: 62,
+    timeLimitSeconds: 65,
     parTimeSeconds: 40,
     maxHazardHits: 5,
     lockTolerance: 0.016,
@@ -175,6 +176,11 @@ export const PUZZLE_LEVELS = Object.freeze([
     ]),
   }),
 ]);
+
+export const CAMPAIGN_TIME_LIMIT_SECONDS = PUZZLE_LEVELS.reduce(
+  (sum, lvl) => sum + (lvl.timeLimitSeconds ?? 0),
+  0
+);
 
 /**
  * Evaluate the explicit win / lose outcome of the current level.

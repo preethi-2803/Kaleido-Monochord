@@ -6,11 +6,13 @@ Lightweight, zero-dependency HTML5 Canvas harmonic puzzle game set inside a Goth
 
 | Level | Name | Rose Layout | Targets | Time / Par | Tide | Axis | Highlights |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | **Calm Symmetry** | Calm 6-petal | `S3 1:1` | Untimed / `22s` | `0.20×` (`16.0s`) | `+10°` | Guided 3-step onboarding, gentle tide |
-| 2 | **Twin Resonance** | Simple 8-petal | `S2 2:1`, `S5 1:2` | `65s` / `36s` | `0.72×` (`12.5s`) | `-20°` | Split upper/lower lanes, simultaneous Fifths |
-| 3 | **Reversing Tides** | Ornate 12-petal | `S1 3:1`, `S3 4:1`, `S6 1:1` | `62s` / `40s` | `1.05×` (`9.2s`) | `+26°` | `figure8` moving shard (`5` hits max) |
+| 1 | **Calm Symmetry** | Calm 6-petal | `S3 1:1` | `90s` / `25s` | `0.20×` (`16.0s`) | `+10°` | Guided 3-step onboarding, gentle tide |
+| 2 | **Twin Resonance** | Simple 8-petal | `S2 2:1`, `S5 1:2` | `75s` / `36s` | `0.72×` (`12.5s`) | `-20°` | Split upper/lower lanes, simultaneous Fifths |
+| 3 | **Reversing Tides** | Ornate 12-petal | `S1 3:1`, `S3 4:1`, `S6 1:1` | `65s` / `40s` | `1.05×` (`9.2s`) | `+26°` | `figure8` moving shard (`5` hits max) |
 | 4 | **Broken Axis** | Ornate 12-petal | `S2 3:2`, `S4 1:3`, `S5 5:1` | `56s` / `38s` | `1.28×` (`7.6s`) | `-36°` | Drifting axis (`0.028 rad/s`), `rose3` shard (`4` hits max) |
 | 5 | **Monochord Mastery** | Ornate 12-petal | `S1 1:4`, `S3 2:3`, `S6 3:2` | `50s` / `35s` | `1.48×` (`6.4s`) | `+42°` | Split lanes, drifting axis (`0.042 rad/s`), `rose4` shard (`3` hits max) |
+
+Total campaign time limit: **`5:36` (`336s`)** across all 5 timed levels.
 
 ## Features
 
@@ -22,7 +24,9 @@ Lightweight, zero-dependency HTML5 Canvas harmonic puzzle game set inside a Goth
 
 ## Running Locally
 
-Because the project uses native ES modules (`<script type="module">`), serve it over HTTP rather than opening `index.html` directly via `file://`:
+You can play immediately by **double-clicking `index.html`** in your browser (`file://`), thanks to the bundled zero-dependency `js/bundle.js` script — no server required!
+
+Or optionally serve over HTTP:
 
 ```bash
 npx serve .
