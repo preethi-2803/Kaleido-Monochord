@@ -13,6 +13,7 @@ import { RoseWindowRenderer } from '../render/roseWindow.js';
 import { SceneRenderer } from '../render/sceneRenderer.js';
 import { PuzzleEngine, evaluateLevelOutcome } from './puzzle.js';
 import { AudioManager } from '../audio/audio.js';
+import { SettingsManager } from './settings.js';
 
 /**
  * Valid high-level application modes.
@@ -82,8 +83,19 @@ export class KaleidoGame {
 
     // Core subsystems
     this.assets = new AssetManager();
+    this.settings = new SettingsManager();
     this.audio = new AudioManager();
     this.physics = new PhysicsWorld();
+
+    // Hydrate saved settings into runtime state on startup
+    const saved = this.settings.getAll();
+    this.lightEnabled = saved.ambientLight;
+    this.audio.setMuted(saved.muted);
+    this.audio.setMusicVolume(saved.musicVolume);
+    this.audio.setSfxVolume(saved.sfxVolume);
+    this.physics.symmetryOrder = saved.symmetryOrder;
+    this.osReducedMotion = this.reducedMotion;
+    this.reducedMotion = this.osReducedMotion || saved.reducedMotion;
     this.puzzle = new PuzzleEngine();
     this.roseRenderer = new RoseWindowRenderer(this.assets);
     this.sceneRenderer = new SceneRenderer();
@@ -99,8 +111,25 @@ export class KaleidoGame {
       onToggleLight: () => { this.audio.unlock(); this.audio.playButtonClick(); this.toggleLight(); },
       onToggleInfo: () => { this.audio.unlock(); this.audio.playButtonClick(); this.toggleInfo(); },
       onToggleMute: () => this.toggleMute(),
-      onMusicVolume: (val) => { this.audio.unlock(); this.audio.setMusicVolume(val); this.syncAudioUi(); },
-      onSfxVolume: (val) => { this.audio.unlock(); this.audio.setSfxVolume(val); this.syncAudioUi(); },
+      onMusicVolume: (val) => {
+        this.audio.unlock();
+        this.audio.setMusicVolume(val);
+        this.settings.set('musicVolume', this.audio.musicVolume);
+        this.syncAudioUi();
+      },
+      onSfxVolume: (val) => {
+        this.audio.unlock();
+        this.audio.setSfxVolume(val);
+        this.settings.set('sfxVolume', this.audio.sfxVolume);
+        this.syncAudioUi();
+      },
+      onToggleFullscreen: () => { this.audio.unlock(); this.audio.playButtonClick(); this.toggleFullscreen(); },
+      onToggleReducedMotion: () => { this.audio.unlock(); this.audio.playButtonClick(); this.toggleReducedMotion(); },
+      onToggleGuides: () => { this.audio.unlock(); this.audio.playButtonClick(); this.toggleSettingFlag('showGuides'); },
+      onToggleBadges: () => { this.audio.unlock(); this.audio.playButtonClick(); this.toggleSettingFlag('showRatioBadges'); },
+      onToggleTideAssist: () => { this.audio.unlock(); this.audio.playButtonClick(); this.toggleTideAssist(); },
+      onChangeDefaultSymmetry: (order) => { this.audio.unlock(); this.audio.playButtonClick(); this.setDefaultSymmetry(order); },
+      onResetSettings: () => { this.audio.unlock(); this.audio.playButtonClick(); this.resetAllSettings(); },
       onMenuPlay: () => { this.audio.unlock(); this.audio.playButtonClick(); this.startPlayFromMenu(); },
       onReturnToMenu: () => { this.audio.unlock(); this.audio.playButtonClick(); this.openMainMenu(); },
       onOpenHowTo: () => { this.audio.unlock(); this.audio.playButtonClick(); this.openHowTo(); },
@@ -120,9 +149,12 @@ export class KaleidoGame {
     });
 
     this.handleMotionChange = (event) => {
-      this.reducedMotion = Boolean(event.matches);
+      this.osReducedMotion = Boolean(event.matches);
+      this.reducedMotion = this.osReducedMotion || this.settings.getAll().reducedMotion;
     };
     this.reducedMotionMedia?.addEventListener?.('change', this.handleMotionChange);
+    this.handleFullscreenChange = () => this.syncSettingsUi();
+    document.addEventListener?.('fullscreenchange', this.handleFullscreenChange);
   }
 
   /**
@@ -130,8 +162,9 @@ export class KaleidoGame {
    * @returns {Promise<void>}
    */
   applyLevelEnvironment() {
+    const assistFactor = this.settings.getAll().tideAssist ? 0.5 : 1.0;
     this.physics.setAxisAngle(this.puzzle.getInitialAxisAngleRad());
-    this.physics.setTideScale(this.puzzle.getTideScale());
+    this.physics.setTideScale(this.puzzle.getTideScale() * assistFactor);
     this.physics.setTidePeriod(this.puzzle.getTidePeriodSeconds());
     this.physics.setMovingShardConfig(this.puzzle.getMovingShardConfig());
     this.roseRenderer.bake(this.physics.bounds, this.dpr, this.puzzle.getRoseLayout());
@@ -458,13 +491,82 @@ export class KaleidoGame {
 
   toggleLight() {
     this.lightEnabled = !this.lightEnabled;
+    this.settings.set('ambientLight', this.lightEnabled);
     this.syncUiLabels();
   }
 
   toggleMute() {
     this.audio.unlock();
-    this.audio.toggleMute();
+    const muted = this.audio.toggleMute();
+    this.settings.set('muted', muted);
     this.syncAudioUi();
+  }
+
+  toggleReducedMotion() {
+    const next = !this.settings.getAll().reducedMotion;
+    this.settings.set('reducedMotion', next);
+    this.reducedMotion = this.osReducedMotion || next;
+    this.syncSettingsUi();
+  }
+
+  toggleSettingFlag(key) {
+    const cur = this.settings.getAll()[key];
+    this.settings.set(key, !cur);
+    this.syncUiLabels();
+  }
+
+  toggleTideAssist() {
+    const next = !this.settings.getAll().tideAssist;
+    this.settings.set('tideAssist', next);
+    const assistFactor = next ? 0.5 : 1.0;
+    this.physics.setTideScale(this.puzzle.getTideScale() * assistFactor);
+    this.syncUiLabels();
+  }
+
+  setDefaultSymmetry(order) {
+    this.settings.set('symmetryOrder', order);
+    this.physics.symmetryOrder = this.settings.getAll().symmetryOrder;
+    this.physics.updateShardAxisValidity();
+    this.syncUiLabels();
+  }
+
+  toggleFullscreen() {
+    const el = document.documentElement;
+    if (typeof document.fullscreenElement === 'undefined' || !el?.requestFullscreen) return;
+    if (document.fullscreenElement) {
+      document.exitFullscreen?.().catch(() => {});
+    } else {
+      el.requestFullscreen().catch(() => {});
+    }
+  }
+
+  resetAllSettings() {
+    const defaults = this.settings.resetDefaults();
+    this.lightEnabled = defaults.ambientLight;
+    this.reducedMotion = this.osReducedMotion || defaults.reducedMotion;
+    this.audio.setMuted(defaults.muted);
+    this.audio.setMusicVolume(defaults.musicVolume);
+    this.audio.setSfxVolume(defaults.sfxVolume);
+    this.physics.symmetryOrder = defaults.symmetryOrder;
+    this.physics.setTideScale(this.puzzle.getTideScale());
+    this.physics.updateShardAxisValidity();
+    this.syncUiLabels();
+  }
+
+  syncSettingsUi() {
+    const s = this.settings.getAll();
+    const fullscreenSupported = Boolean(document.documentElement?.requestFullscreen);
+    const isFullscreen = Boolean(document.fullscreenElement);
+    this.ui.setSettingsState({
+      ambientLight: s.ambientLight,
+      reducedMotion: s.reducedMotion,
+      symmetryOrder: s.symmetryOrder,
+      showGuides: s.showGuides,
+      showRatioBadges: s.showRatioBadges,
+      tideAssist: s.tideAssist,
+      isFullscreen,
+      fullscreenSupported,
+    });
   }
 
   syncAudioUi() {
@@ -706,6 +808,7 @@ export class KaleidoGame {
     this.ui.setLightEnabled(this.lightEnabled);
     this.ui.setInfoOpen(this.infoOpen);
     this.syncAudioUi();
+    this.syncSettingsUi();
     this.audio.setDucked(this.paused || this.levelSelectOpen);
     this.ui.setScreenVisibility({
       showMenu: this.menuOpen && !this.howtoOpen && !this.settingsOpen && !this.levelSelectOpen,
@@ -1081,9 +1184,12 @@ export class KaleidoGame {
       harmonicEnergy: this.menuOpen ? 0.35 + Math.sin(this.physics.elapsed * 0.9) * 0.14 : this.physics.getTotalHarmonicEnergy(),
     });
     if (!this.menuOpen && !this.howtoOpen && !this.settingsOpen) {
+      const s = this.settings.getAll();
       this.sceneRenderer.render(this.ctx, this.physics, {
         reducedMotion: this.reducedMotion,
         puzzle: this.puzzle,
+        showGuides: s.showGuides,
+        showRatioBadges: s.showRatioBadges,
       });
     }
   }
@@ -1099,6 +1205,7 @@ export class KaleidoGame {
   destroy() {
     this.stopLoop();
     this.reducedMotionMedia?.removeEventListener?.('change', this.handleMotionChange);
+    document.removeEventListener?.('fullscreenchange', this.handleFullscreenChange);
     this.input.destroy();
     this.ui.destroy();
     this.audio.destroy();

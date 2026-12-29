@@ -31,6 +31,13 @@ export class UIManager {
    *   onCloseHowTo?: () => void,
    *   onOpenSettings?: () => void,
    *   onCloseSettings?: () => void,
+   *   onToggleFullscreen?: () => void,
+   *   onToggleReducedMotion?: () => void,
+   *   onToggleGuides?: () => void,
+   *   onToggleBadges?: () => void,
+   *   onToggleTideAssist?: () => void,
+   *   onChangeDefaultSymmetry?: (order: number) => void,
+   *   onResetSettings?: () => void,
    *   onResetProgress?: () => void,
    *   onOpenLevels?: () => void,
    *   onCloseLevels?: () => void,
@@ -55,6 +62,13 @@ export class UIManager {
     this.onCloseHowTo = callbacks.onCloseHowTo ?? (() => {});
     this.onOpenSettings = callbacks.onOpenSettings ?? (() => {});
     this.onCloseSettings = callbacks.onCloseSettings ?? (() => {});
+    this.onToggleFullscreen = callbacks.onToggleFullscreen ?? (() => {});
+    this.onToggleReducedMotion = callbacks.onToggleReducedMotion ?? (() => {});
+    this.onToggleGuides = callbacks.onToggleGuides ?? (() => {});
+    this.onToggleBadges = callbacks.onToggleBadges ?? (() => {});
+    this.onToggleTideAssist = callbacks.onToggleTideAssist ?? (() => {});
+    this.onChangeDefaultSymmetry = callbacks.onChangeDefaultSymmetry ?? (() => {});
+    this.onResetSettings = callbacks.onResetSettings ?? (() => {});
     this.onResetProgress = callbacks.onResetProgress ?? (() => {});
     this.onOpenLevels = callbacks.onOpenLevels ?? (() => {});
     this.onCloseLevels = callbacks.onCloseLevels ?? (() => {});
@@ -94,9 +108,18 @@ export class UIManager {
 
       settingsOverlay: document.getElementById('settings-overlay'),
       btnSettingsMute: document.getElementById('btn-settings-mute'),
+      labelSettingsMusic: document.getElementById('label-settings-music'),
+      labelSettingsSfx: document.getElementById('label-settings-sfx'),
       sliderSettingsMusic: document.getElementById('slider-settings-music'),
       sliderSettingsSfx: document.getElementById('slider-settings-sfx'),
+      btnSettingsFullscreen: document.getElementById('btn-settings-fullscreen'),
       btnSettingsLight: document.getElementById('btn-settings-light'),
+      btnSettingsMotion: document.getElementById('btn-settings-motion'),
+      selectSettingsSymmetry: document.getElementById('select-settings-symmetry'),
+      btnSettingsGuides: document.getElementById('btn-settings-guides'),
+      btnSettingsBadges: document.getElementById('btn-settings-badges'),
+      btnSettingsTideAssist: document.getElementById('btn-settings-tide-assist'),
+      btnSettingsResetDefaults: document.getElementById('btn-settings-reset-defaults'),
       btnSettingsResetProgress: document.getElementById('btn-settings-reset-progress'),
       btnSettingsBack: document.getElementById('btn-settings-back'),
 
@@ -226,6 +249,16 @@ export class UIManager {
     this.handleCloseHowToClick = () => this.onCloseHowTo();
     this.handleOpenSettingsClick = () => this.onOpenSettings();
     this.handleCloseSettingsClick = () => this.onCloseSettings();
+    this.handleFullscreenClick = () => this.onToggleFullscreen();
+    this.handleMotionClick = () => this.onToggleReducedMotion();
+    this.handleGuidesClick = () => this.onToggleGuides();
+    this.handleBadgesClick = () => this.onToggleBadges();
+    this.handleTideAssistClick = () => this.onToggleTideAssist();
+    this.handleSymmetrySelect = (e) => {
+      const val = Number(e?.target?.value ?? 6);
+      this.onChangeDefaultSymmetry(val);
+    };
+    this.handleResetDefaultsClick = () => this.onResetSettings();
     this.handleResetProgressClick = () => this.onResetProgress();
     this.handleMuteClick = () => this.onToggleMute();
     this.handleMusicInput = (e) => {
@@ -258,7 +291,14 @@ export class UIManager {
     this.elements.btnSettingsMute?.addEventListener('click', this.handleMuteClick);
     this.elements.sliderSettingsMusic?.addEventListener('input', this.handleMusicInput);
     this.elements.sliderSettingsSfx?.addEventListener('input', this.handleSfxInput);
+    this.elements.btnSettingsFullscreen?.addEventListener('click', this.handleFullscreenClick);
     this.elements.btnSettingsLight?.addEventListener('click', this.handleLightClick);
+    this.elements.btnSettingsMotion?.addEventListener('click', this.handleMotionClick);
+    this.elements.selectSettingsSymmetry?.addEventListener('change', this.handleSymmetrySelect);
+    this.elements.btnSettingsGuides?.addEventListener('click', this.handleGuidesClick);
+    this.elements.btnSettingsBadges?.addEventListener('click', this.handleBadgesClick);
+    this.elements.btnSettingsTideAssist?.addEventListener('click', this.handleTideAssistClick);
+    this.elements.btnSettingsResetDefaults?.addEventListener('click', this.handleResetDefaultsClick);
     this.elements.btnSettingsResetProgress?.addEventListener('click', this.handleResetProgressClick);
     this.elements.btnSettingsBack?.addEventListener('click', this.handleCloseSettingsClick);
     this.elements.btnVictoryNext?.addEventListener('click', this.handleNextClick);
@@ -311,11 +351,58 @@ export class UIManager {
   }
 
   /**
+   * Sync display & gameplay options inside the Settings modal.
+   * @param {{
+   *   ambientLight: boolean,
+   *   reducedMotion: boolean,
+   *   symmetryOrder: number,
+   *   showGuides: boolean,
+   *   showRatioBadges: boolean,
+   *   tideAssist: boolean,
+   *   isFullscreen: boolean,
+   *   fullscreenSupported: boolean,
+   * }} opts
+   */
+  setSettingsState(opts) {
+    if (this.elements.btnSettingsFullscreen) {
+      this.elements.btnSettingsFullscreen.disabled = !opts.fullscreenSupported;
+      this.elements.btnSettingsFullscreen.textContent = !opts.fullscreenSupported
+        ? 'Unavailable'
+        : opts.isFullscreen
+          ? 'Exit'
+          : 'Enter';
+      this.elements.btnSettingsFullscreen.setAttribute('aria-pressed', String(opts.isFullscreen));
+    }
+    if (this.elements.btnSettingsMotion) {
+      this.elements.btnSettingsMotion.textContent = opts.reducedMotion ? 'On' : 'Off';
+      this.elements.btnSettingsMotion.setAttribute('aria-pressed', String(opts.reducedMotion));
+    }
+    if (this.elements.selectSettingsSymmetry) {
+      this.elements.selectSettingsSymmetry.value = String(opts.symmetryOrder);
+    }
+    if (this.elements.btnSettingsGuides) {
+      this.elements.btnSettingsGuides.textContent = opts.showGuides ? 'On' : 'Off';
+      this.elements.btnSettingsGuides.setAttribute('aria-pressed', String(opts.showGuides));
+    }
+    if (this.elements.btnSettingsBadges) {
+      this.elements.btnSettingsBadges.textContent = opts.showRatioBadges ? 'On' : 'Off';
+      this.elements.btnSettingsBadges.setAttribute('aria-pressed', String(opts.showRatioBadges));
+    }
+    if (this.elements.btnSettingsTideAssist) {
+      this.elements.btnSettingsTideAssist.textContent = opts.tideAssist ? 'On' : 'Off';
+      this.elements.btnSettingsTideAssist.setAttribute('aria-pressed', String(opts.tideAssist));
+    }
+    this.setLightEnabled(opts.ambientLight);
+  }
+
+  /**
    * Sync audio mute button, volume sliders, and status indicator cleanly.
    * @param {{ muted: boolean, musicVolume: number, sfxVolume: number, status: string }} audio
    */
   setAudioState(audio) {
-    const sig = `${audio.muted}:${Math.round(audio.musicVolume * 100)}:${Math.round(audio.sfxVolume * 100)}:${audio.status}`;
+    const musicPct = Math.round(audio.musicVolume * 100);
+    const sfxPct = Math.round(audio.sfxVolume * 100);
+    const sig = `${audio.muted}:${musicPct}:${sfxPct}:${audio.status}`;
     if (sig === this.lastAudioSig) return;
     this.lastAudioSig = sig;
 
@@ -326,6 +413,12 @@ export class UIManager {
     if (this.elements.btnSettingsMute) {
       this.elements.btnSettingsMute.textContent = audio.muted ? 'Muted' : 'On';
       this.elements.btnSettingsMute.setAttribute('aria-pressed', String(!audio.muted));
+    }
+    if (this.elements.labelSettingsMusic) {
+      this.elements.labelSettingsMusic.textContent = `${musicPct}%`;
+    }
+    if (this.elements.labelSettingsSfx) {
+      this.elements.labelSettingsSfx.textContent = `${sfxPct}%`;
     }
     if (this.elements.sliderMusic) {
       this.elements.sliderMusic.value = String(audio.musicVolume);
@@ -846,7 +939,14 @@ export class UIManager {
     this.elements.btnSettingsMute?.removeEventListener('click', this.handleMuteClick);
     this.elements.sliderSettingsMusic?.removeEventListener('input', this.handleMusicInput);
     this.elements.sliderSettingsSfx?.removeEventListener('input', this.handleSfxInput);
+    this.elements.btnSettingsFullscreen?.removeEventListener('click', this.handleFullscreenClick);
     this.elements.btnSettingsLight?.removeEventListener('click', this.handleLightClick);
+    this.elements.btnSettingsMotion?.removeEventListener('click', this.handleMotionClick);
+    this.elements.selectSettingsSymmetry?.removeEventListener('change', this.handleSymmetrySelect);
+    this.elements.btnSettingsGuides?.removeEventListener('click', this.handleGuidesClick);
+    this.elements.btnSettingsBadges?.removeEventListener('click', this.handleBadgesClick);
+    this.elements.btnSettingsTideAssist?.removeEventListener('click', this.handleTideAssistClick);
+    this.elements.btnSettingsResetDefaults?.removeEventListener('click', this.handleResetDefaultsClick);
     this.elements.btnSettingsResetProgress?.removeEventListener('click', this.handleResetProgressClick);
     this.elements.btnSettingsBack?.removeEventListener('click', this.handleCloseSettingsClick);
     this.elements.btnVictoryNext?.removeEventListener('click', this.handleNextClick);

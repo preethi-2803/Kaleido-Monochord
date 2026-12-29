@@ -299,7 +299,7 @@
         </div>
       </section>
 
-      <!-- Settings Modal -->
+      <!-- Comprehensive Persistent Settings Screen -->
       <section
         id="settings-overlay"
         class="outcome-overlay"
@@ -308,30 +308,85 @@
         aria-modal="true"
         aria-labelledby="settings-title"
       >
-        <div class="submodal-card">
-          <h2 id="settings-title" class="outcome-title">Settings</h2>
-          <p class="outcome-subtitle">Audio, visual effects &amp; campaign progress</p>
+        <div class="submodal-card settings-card">
+          <div class="howto-header">
+            <span class="outcome-badge">Preferences</span>
+            <h2 id="settings-title" class="outcome-title">Settings</h2>
+            <p class="outcome-subtitle">Audio, display &amp; gameplay options &mdash; saved automatically between sessions.</p>
+          </div>
 
-          <div class="settings-list">
-            <div class="settings-row">
-              <span class="settings-label">Sound</span>
-              <button id="btn-settings-mute" class="hud-btn" type="button" aria-pressed="true">On</button>
+          <div class="settings-groups">
+            <!-- Audio -->
+            <div class="settings-group">
+              <h3 class="settings-group-heading">Audio</h3>
+              <div class="settings-row">
+                <span class="settings-label">Sound</span>
+                <button id="btn-settings-mute" class="hud-btn" type="button" aria-pressed="true">On</button>
+              </div>
+              <label class="settings-row" for="slider-settings-music">
+                <span class="settings-label">Music Volume <small id="label-settings-music" class="settings-pct">38%</small></span>
+                <input id="slider-settings-music" class="settings-range" type="range" min="0" max="1" step="0.02" value="0.38">
+              </label>
+              <label class="settings-row" for="slider-settings-sfx">
+                <span class="settings-label">SFX Volume <small id="label-settings-sfx" class="settings-pct">72%</small></span>
+                <input id="slider-settings-sfx" class="settings-range" type="range" min="0" max="1" step="0.02" value="0.72">
+              </label>
             </div>
-            <label class="settings-row" for="slider-settings-music">
-              <span class="settings-label">Music Volume</span>
-              <input id="slider-settings-music" class="settings-range" type="range" min="0" max="1" step="0.02" value="0.38">
-            </label>
-            <label class="settings-row" for="slider-settings-sfx">
-              <span class="settings-label">SFX Volume</span>
-              <input id="slider-settings-sfx" class="settings-range" type="range" min="0" max="1" step="0.02" value="0.72">
-            </label>
-            <div class="settings-row">
-              <span class="settings-label">Ambient Glass Glow</span>
-              <button id="btn-settings-light" class="hud-btn" type="button" aria-pressed="true">On</button>
+
+            <!-- Display -->
+            <div class="settings-group">
+              <h3 class="settings-group-heading">Display</h3>
+              <div class="settings-row">
+                <span class="settings-label">Fullscreen</span>
+                <button id="btn-settings-fullscreen" class="hud-btn" type="button" aria-pressed="false">Enter</button>
+              </div>
+              <div class="settings-row">
+                <span class="settings-label">Ambient Glass Glow</span>
+                <button id="btn-settings-light" class="hud-btn" type="button" aria-pressed="true">On</button>
+              </div>
+              <div class="settings-row">
+                <span class="settings-label">Reduced Motion</span>
+                <button id="btn-settings-motion" class="hud-btn" type="button" aria-pressed="false">Off</button>
+              </div>
             </div>
-            <div class="settings-row settings-row-danger">
-              <span class="settings-label">Saved Level Unlocks</span>
-              <button id="btn-settings-reset-progress" class="hud-btn hud-btn-danger" type="button">Reset Progress</button>
+
+            <!-- Gameplay -->
+            <div class="settings-group">
+              <h3 class="settings-group-heading">Gameplay</h3>
+              <label class="settings-row" for="select-settings-symmetry">
+                <span class="settings-label">Default Symmetry</span>
+                <select id="select-settings-symmetry" class="settings-select" aria-label="Default symmetry order">
+                  <option value="4">4&times; Fold</option>
+                  <option value="6" selected>6&times; Fold</option>
+                  <option value="8">8&times; Fold</option>
+                  <option value="12">12&times; Fold</option>
+                </select>
+              </label>
+              <div class="settings-row">
+                <span class="settings-label">Guided Hints &amp; Arrows</span>
+                <button id="btn-settings-guides" class="hud-btn" type="button" aria-pressed="true">On</button>
+              </div>
+              <div class="settings-row">
+                <span class="settings-label">Floating Ratio Badges</span>
+                <button id="btn-settings-badges" class="hud-btn" type="button" aria-pressed="true">On</button>
+              </div>
+              <div class="settings-row">
+                <span class="settings-label">Calm Tide Assist</span>
+                <button id="btn-settings-tide-assist" class="hud-btn" type="button" aria-pressed="false">Off</button>
+              </div>
+            </div>
+
+            <!-- Data -->
+            <div class="settings-group">
+              <h3 class="settings-group-heading">Saved Data</h3>
+              <div class="settings-row">
+                <span class="settings-label">Default Preferences</span>
+                <button id="btn-settings-reset-defaults" class="hud-btn" type="button">Reset Settings</button>
+              </div>
+              <div class="settings-row settings-row-danger">
+                <span class="settings-label">Campaign Unlocks</span>
+                <button id="btn-settings-reset-progress" class="hud-btn hud-btn-danger" type="button">Reset Unlocks</button>
+              </div>
             </div>
           </div>
 

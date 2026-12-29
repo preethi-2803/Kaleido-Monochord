@@ -397,39 +397,88 @@ body {
   color: #d8d0c0;
 }
 
-.settings-list {
+.settings-card {
+  width: min(46rem, calc(100vw - 2rem));
+  padding: clamp(1.2rem, 2.8vw, 1.8rem);
+}
+
+.settings-groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(17.5rem, 1fr));
+  gap: 0.85rem;
+  margin-bottom: 1.25rem;
+  text-align: left;
+}
+
+.settings-group {
   display: flex;
   flex-direction: column;
-  gap: 0.75rem;
-  margin-bottom: 1.35rem;
-  text-align: left;
+  gap: 0.5rem;
+  padding: 0.82rem 0.9rem;
+  border-radius: 12px;
+  background: rgba(16, 20, 34, 0.72);
+  border: 1px solid rgba(219, 185, 118, 0.24);
+}
+
+.settings-group-heading {
+  margin: 0 0 0.15rem;
+  font-family: var(--font-display);
+  font-size: 0.76rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--accent-amber);
 }
 
 .settings-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 1rem;
-  padding: 0.62rem 0.85rem;
-  border-radius: 10px;
+  gap: 0.75rem;
+  padding: 0.52rem 0.72rem;
+  border-radius: 8px;
   background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(219, 185, 118, 0.20);
+  border: 1px solid rgba(219, 185, 118, 0.18);
 }
 
 .settings-row-danger {
-  border-color: rgba(255, 122, 136, 0.32);
+  border-color: rgba(255, 122, 136, 0.34);
 }
 
 .settings-label {
-  font-size: 0.82rem;
+  font-size: 0.79rem;
   font-weight: 600;
   color: var(--text-primary);
 }
 
+.settings-pct {
+  margin-left: 0.3rem;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 500;
+  color: var(--accent-amber);
+}
+
 .settings-range {
-  width: 9.5rem;
+  width: 7.5rem;
   accent-color: var(--accent-amber);
   cursor: pointer;
+}
+
+.settings-select {
+  appearance: auto;
+  padding: 0.34rem 0.55rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-gilded);
+  background: var(--surface-glass-strong);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  cursor: pointer;
+}
+
+.settings-select:focus-visible {
+  outline: 2px solid var(--accent-amber);
+  outline-offset: 2px;
 }
 
 /* Top bar */

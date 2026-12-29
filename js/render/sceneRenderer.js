@@ -52,7 +52,9 @@ export class SceneRenderer {
     this.drawMonochordStrings(ctx, physics, options.reducedMotion);
     if (options.puzzle) {
       this.drawPuzzleTargets(ctx, physics, options.puzzle);
-      this.drawGuidedCue(ctx, physics, options.puzzle);
+      if (options.showGuides !== false) {
+        this.drawGuidedCue(ctx, physics, options.puzzle);
+      }
     }
     this.drawCollisionRipples(ctx, physics);
     this.drawSparkles(ctx, physics);
@@ -64,7 +66,9 @@ export class SceneRenderer {
     }
     this.drawSymmetryShards(ctx, physics);
     this.drawAxisHandle(ctx, physics, options.puzzle ?? null);
-    this.drawRatioBadges(ctx, physics);
+    if (options.showRatioBadges !== false) {
+      this.drawRatioBadges(ctx, physics);
+    }
     this.drawTideIndicator(ctx, physics);
     ctx.restore();
   }
